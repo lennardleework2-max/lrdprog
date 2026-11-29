@@ -771,10 +771,9 @@ $(function () {
                         // row colour = status after this payment (current status when there is no amount / it doesn't pay yet)
                         var shown = counts ? c.after : c.state;
                         var cls = shown === 'no_amount' ? '' : 'pv-' + shown;     // pv-paid (green) / pv-partial (yellow) / pv-unpaid (red)
-                        // Order No. on top, DocNum underneath (DocNum alone when there is no order no.)
-                        var hasOrder = c.ordernum && c.ordernum !== c.docnum;
-                        var sub = hasOrder ? '<div class="muted small">' + esc(c.docnum) + '</div>' : '';
-                        return '<tr class="' + cls + '"><td class="pv_doc wrap-any"><b>' + esc(hasOrder ? c.ordernum : c.docnum) + '</b>' + sub + '</td>' +
+                        // Order No. on top (DocNum when there is no order no.), buyer name underneath
+                        var sub = c.buyer_name ? '<div class="muted small">' + esc(c.buyer_name) + '</div>' : '';
+                        return '<tr class="' + cls + '"><td class="pv_doc wrap-any"><b>' + esc(c.ordernum || c.docnum) + '</b>' + sub + '</td>' +
                             '<td class="text-nowrap" data-label="Date">' + mdy(c.trndte) + '</td><td class="r amt" data-label="Amount">' + amt(c.trntot) + '</td>' +
                             '<td class="pv_st">' + tag + '</td></tr>';
                     }).join('') : '<tr><td colspan="4"><div class="bp_empty">' +
