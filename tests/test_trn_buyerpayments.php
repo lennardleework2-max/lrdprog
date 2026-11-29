@@ -306,6 +306,16 @@ check('After a 5,000 payment: Paid filter shows only SAL-A', count($pv['rows']) 
 $pv = bp_preview($link2, 'S1', null);
 check('After a 5,000 payment: auto filter = Unpaid with B and C, owed 5,000', $pv['filter'] === 'Unpaid' && count($pv['rows']) === 2 && $pv['open_owed'] == 5000);
 
+/* ---------------- Add Payment panel: search by buyer name (mf_buyers via tranfile1.buyer_id) ---------------- */
+$link2->exec("UPDATE tranfile1 SET buyer_id = 'JUAN' WHERE docnum = 'SAL-C'");
+$pv = bp_preview($link2, 'S1', null, 0, 10, 1, 'first_p', 'All', 'juan st');
+check('Panel search by buyer name (case-insensitive) finds only SAL-C', count($pv['rows']) === 1 && $pv['rows'][0]['docnum'] === 'SAL-C' && $pv['rows'][0]['buyer_name'] === 'Juan Store');
+$pv = bp_preview($link2, 'S1', null, 0, 10, 1, 'first_p', 'All', '');
+check('Sale with no buyer has empty buyer_name', $pv['rows'][0]['buyer_name'] === '' && count($pv['rows']) === 3);
+$s1 = bp_customer_sales($link2, 'S1');
+$tab = bp_dr_page(bp_allocate($s1, bp_customer_payments($link2, 'S1'))['rows'], 'All', 'juan', 1, 'first_p');
+check('Shop Sales records tab search unchanged: buyer name does not match there', $tab['totalrec'] === 0);
+
 /* ---------------- re-entry of an old payment lands on the old DR ---------------- */
 $link4 = fresh_db();
 add_shop($link4, 'S6', 'RYU Re-entry', array('SAL-016' => array('2016-03-01', 10000, '2016-03-05', 'CASH'),

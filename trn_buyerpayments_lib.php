@@ -157,8 +157,10 @@ function bp_buyer_payments($link, $buyer_id)
 // a customer's sales: SAL records with that cuscde
 function bp_customer_sales($link, $cuscde)
 {
-    $stmt = $link->prepare("SELECT docnum, trndte, COALESCE(trntot, 0) AS trntot, paydate, COALESCE(paydetails, '') AS paydetails, ordernum
-                            FROM tranfile1 WHERE trncde = 'SAL' AND cuscde = ?");
+    $stmt = $link->prepare("SELECT t.docnum, t.trndte, COALESCE(t.trntot, 0) AS trntot, t.paydate, COALESCE(t.paydetails, '') AS paydetails, t.ordernum,
+                                   COALESCE(b.buyer_name, '') AS buyer_name
+                            FROM tranfile1 t LEFT JOIN mf_buyers b ON b.buyer_id = t.buyer_id
+                            WHERE t.trncde = 'SAL' AND t.cuscde = ?");
     $stmt->execute(array($cuscde));
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
@@ -430,7 +432,8 @@ function bp_dr_page($rows, $filter, $q, $pageno, $page_action, $limit = BP_PAGE_
         if (($filter === 'Unpaid' && !$is_unpaid) || ($filter === 'Paid' && $is_unpaid)) {
             continue;
         }
-        if ($q !== '' && stripos($r['docnum'], $q) === false && stripos(isset($r['ordernum']) ? $r['ordernum'] : '', $q) === false) {
+        if ($q !== '' && stripos($r['docnum'], $q) === false && stripos(isset($r['ordernum']) ? $r['ordernum'] : '', $q) === false
+            && stripos(isset($r['buyer_name']) ? $r['buyer_name'] : '', $q) === false) {
             continue;
         }
         $list[] = $r;
@@ -927,8 +930,10 @@ function bp_preview($link, $cuscde, $draft, $edit_recid = 0, $limit = 10, $pagen
         $was[$r['docnum']] = $r;
     }
     $ordernum = array();
+    $buyer_name = array();
     foreach ($sales as $s) {
         $ordernum[$s['docnum']] = (string)$s['ordernum'];
+        $buyer_name[$s['docnum']] = (string)$s['buyer_name'];
     }
     $changes = array();
     $all = array();         // every sales record, oldest first: state = now, after = with this payment
@@ -936,7 +941,7 @@ function bp_preview($link, $cuscde, $draft, $edit_recid = 0, $limit = 10, $pagen
     $open_owed = 0.0;
     foreach ($after['rows'] as $r) {
         $w = $was[$r['docnum']];
-        $row = array('docnum' => $r['docnum'], 'ordernum' => $ordernum[$r['docnum']], 'trndte' => $r['trndte'], 'trntot' => $r['trntot'],
+        $row = array('docnum' => $r['docnum'], 'ordernum' => $ordernum[$r['docnum']], 'buyer_name' => $buyer_name[$r['docnum']], 'trndte' => $r['trndte'], 'trntot' => $r['trntot'],
                      'state' => $w['state'], 'after' => $r['state'], 'applied' => $r['applied'], 'applied_before' => $w['applied']);
         if ($r['state'] !== $w['state'] || abs($r['applied'] - $w['applied']) > BP_EPS) {
             $changes[] = $row;

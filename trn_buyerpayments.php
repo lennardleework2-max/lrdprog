@@ -288,8 +288,8 @@ require "includes/main_header.php";
                                 <div class="bp_pv_tools">
                                     <div class="bp_seg" role="group" aria-label="Filter sales records" id="bp_pv_seg"></div>
                                     <div class="bp_search"><i class="fas fa-search" aria-hidden="true"></i>
-                                        <label for="bp_pv_q" class="visually-hidden">Search DocNum or Order No.</label>
-                                        <input type="search" id="bp_pv_q" class="form-control" placeholder="Search DocNum or Order No." autocomplete="off">
+                                        <label for="bp_pv_q" class="visually-hidden">Search Order No., DocNum or Buyer</label>
+                                        <input type="search" id="bp_pv_q" class="form-control" placeholder="Search Order No., DocNum or Buyer" autocomplete="off">
                                     </div>
                                 </div>
                                 <div class="bp_pv_list">
@@ -771,8 +771,10 @@ $(function () {
                         // row colour = status after this payment (current status when there is no amount / it doesn't pay yet)
                         var shown = counts ? c.after : c.state;
                         var cls = shown === 'no_amount' ? '' : 'pv-' + shown;     // pv-paid (green) / pv-partial (yellow) / pv-unpaid (red)
-                        var order = c.ordernum && c.ordernum !== c.docnum ? '<div class="muted small">' + esc(c.ordernum) + '</div>' : '';
-                        return '<tr class="' + cls + '"><td class="pv_doc wrap-any"><b>' + esc(c.docnum) + '</b>' + order + '</td>' +
+                        // Order No. on top, DocNum underneath (DocNum alone when there is no order no.)
+                        var hasOrder = c.ordernum && c.ordernum !== c.docnum;
+                        var sub = hasOrder ? '<div class="muted small">' + esc(c.docnum) + '</div>' : '';
+                        return '<tr class="' + cls + '"><td class="pv_doc wrap-any"><b>' + esc(hasOrder ? c.ordernum : c.docnum) + '</b>' + sub + '</td>' +
                             '<td class="text-nowrap" data-label="Date">' + mdy(c.trndte) + '</td><td class="r amt" data-label="Amount">' + amt(c.trntot) + '</td>' +
                             '<td class="pv_st">' + tag + '</td></tr>';
                     }).join('') : '<tr><td colspan="4"><div class="bp_empty">' +
