@@ -154,6 +154,7 @@ $beaver_db_start = microtime(true);
 
 require_once "resources/db_init.php";
 require_once "resources/connect4.php";
+require_once "resources/func_item_cost.php";
 
 beaver_data_log("CHECKPOINT: DB includes loaded", array(
     'db_include_ms' => round((microtime(true) - $beaver_db_start) * 1000, 2),
@@ -265,42 +266,6 @@ $stock_subquery = "
     GROUP BY itmcde
 ";
 
-$latest_purchase_cost_subquery = "
-    SELECT
-        purchase_rows.itmcde,
-        purchase_rows.untprc
-    FROM (
-        SELECT
-            tranfile2.itmcde,
-            tranfile2.untprc,
-            tranfile1.trndte,
-            tranfile2.recid
-        FROM tranfile1
-        INNER JOIN tranfile2 ON tranfile1.docnum = tranfile2.docnum
-        WHERE tranfile1.trncde = 'PUR'
-          AND tranfile2.unmcde = ?
-    ) AS purchase_rows
-    LEFT JOIN (
-        SELECT
-            tranfile2.itmcde,
-            tranfile1.trndte,
-            tranfile2.recid
-        FROM tranfile1
-        INNER JOIN tranfile2 ON tranfile1.docnum = tranfile2.docnum
-        WHERE tranfile1.trncde = 'PUR'
-          AND tranfile2.unmcde = ?
-    ) AS newer_rows
-        ON newer_rows.itmcde = purchase_rows.itmcde
-       AND (
-            newer_rows.trndte > purchase_rows.trndte
-            OR (
-                newer_rows.trndte = purchase_rows.trndte
-                AND newer_rows.recid > purchase_rows.recid
-            )
-       )
-    WHERE newer_rows.itmcde IS NULL
-";
-
 beaver_data_log("CHECKPOINT: Entering try block - starting queries");
 
 try{
@@ -313,32 +278,26 @@ try{
     $pcs_unmcde = $pcs_row ? trim((string)$pcs_row['unmcde']) : '';
     beaver_data_query("pcs_unmcde lookup", $q_start, 1);
 
+    // Query 2: Stock Valuation = SUM(current stock x unit cost)
+    // Unit cost follows the Sales Costing rule (resources/func_item_cost.php); fallback purchase UOM = pcs
+    beaver_data_log("QUERY_START: stock_valuation");
+    $q_start = microtime(true);
+    $stock_valuation_stmt = $link->prepare("
+        SELECT stock.itmcde, stock.current_stock
+        FROM itemfile
+        INNER JOIN (
+            {$stock_subquery}
+        ) AS stock
+            ON stock.itmcde = itemfile.itmcde
+    ");
+    $stock_valuation_stmt->execute();
+    $stock_rows = $stock_valuation_stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+    list($cost_cache, $pur_cost_cache) = get_item_cost_caches($link, array_keys($stock_rows));
     $stock_valuation_total = 0;
-    if($pcs_unmcde !== ''){
-        // Query 2: Stock Valuation (complex - may be slow)
-        beaver_data_log("QUERY_START: stock_valuation (COMPLEX QUERY - may be slow)");
-        $q_start = microtime(true);
-        $stock_valuation_sql = "
-            SELECT
-                COALESCE(SUM(COALESCE(stock.current_stock, 0) * COALESCE(latest_cost.untprc, 0)), 0) AS total_stock_valuation
-            FROM itemfile
-            LEFT JOIN (
-                {$stock_subquery}
-            ) AS stock
-                ON stock.itmcde = itemfile.itmcde
-            LEFT JOIN (
-                {$latest_purchase_cost_subquery}
-            ) AS latest_cost
-                ON latest_cost.itmcde = itemfile.itmcde
-        ";
-        $stock_valuation_stmt = $link->prepare($stock_valuation_sql);
-        $stock_valuation_stmt->execute(array($pcs_unmcde, $pcs_unmcde));
-        $stock_valuation_row = $stock_valuation_stmt->fetch(PDO::FETCH_ASSOC);
-        $stock_valuation_total = $stock_valuation_row ? (float)$stock_valuation_row['total_stock_valuation'] : 0;
-        beaver_data_query("stock_valuation", $q_start, 1);
-    } else {
-        beaver_data_log("SKIP: stock_valuation (no pcs_unmcde found)");
+    foreach($stock_rows as $stock_itmcde => $stock_qty){
+        $stock_valuation_total += (float)$stock_qty * resolve_item_unit_cost($cost_cache, $pur_cost_cache, $stock_itmcde, $pcs_unmcde);
     }
+    beaver_data_query("stock_valuation", $q_start, count($stock_rows));
 
     // Query 3: Net Profit (aggregate on tranfile1+2 - may be slow)
     beaver_data_log("QUERY_START: net_profit aggregate");

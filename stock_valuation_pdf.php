@@ -9,6 +9,7 @@
 	require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass_new/class/class.ezpdf.php');
     require_once('resources/func_pdf2tab.php');
+    require_once('resources/func_item_cost.php');
 
     // Log export activity
     $username_session = isset($_SESSION['userdesc']) ? $_SESSION['userdesc'] : '';
@@ -168,7 +169,6 @@
     $select_db = "SELECT itemfile.itmcde,
             itemfile.itmdsc,
             balance_data.xsum,
-            latest_cost_data.untprc,
             latest_cost_data.po1_trndte
         FROM itemfile
         LEFT JOIN (
@@ -183,9 +183,13 @@
         WHERE true ".$xfilter." ORDER BY itemfile.itmdsc ASC";
     $stmt_main	= $link->prepare($select_db);
     $stmt_main->execute();
+    $main_rows = $stmt_main->fetchAll();
+
+    // Last Cost follows the Sales Costing rule (resources/func_item_cost.php); fallback purchase UOM = pcs
+    list($cost_cache, $pur_cost_cache) = get_item_cost_caches($link, array_column($main_rows, 'itmcde'));
 
     $total_cost = 0;
-    while($rs_main = $stmt_main->fetch()){    
+    foreach($main_rows as $rs_main){
 
         $item_total =  $rs_main['xsum'];
         $item_dsc =  $rs_main['itmdsc'];
@@ -256,10 +260,7 @@
         }else{
             $purchase_date = NULL;
         }
-        $untprc = 0;
-        if(!empty($rs_main['untprc'])){
-            $untprc =$rs_main['untprc'];
-        }
+        $untprc = resolve_item_unit_cost($cost_cache, $pur_cost_cache, $rs_main['itmcde'], $pcs_unmcde);
      
         $pdf->ezPlaceData($xleft+=80,$xtop+$xcount_total_itmheight,number_format($untprc,2),9,"right");
         $pdf->ezPlaceData($xleft+=15,$xtop+$xcount_total_itmheight,$purchase_date,9,"left");

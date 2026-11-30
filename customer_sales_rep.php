@@ -6,6 +6,7 @@ require_once("resources/connect4.php");
 require_once("resources/lx2.pdodb.php");
 require_once('ezpdfclass/class/class.ezpdf.php');
 require_once('resources/func_pdf2tab.php');
+require_once('resources/func_item_cost.php');
 require_once('vendor/autoload.php');
 
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -182,30 +183,6 @@ if (!$is_tab_export) {
     $xtop = $detail_start_top;
 }
 
-$latest_cost_join = "LEFT JOIN (
-    SELECT latest_cost_rows.itmcde, latest_cost_rows.untprc AS latest_cost
-    FROM (
-        SELECT pur_tranfile2.itmcde, pur_tranfile2.untprc, pur_tranfile1.trndte, pur_tranfile2.recid
-        FROM tranfile2 pur_tranfile2
-        INNER JOIN tranfile1 pur_tranfile1 ON pur_tranfile2.docnum = pur_tranfile1.docnum
-        INNER JOIN (
-            SELECT pur_base.itmcde,
-                   MAX(CONCAT(DATE_FORMAT(pur_head.trndte, '%Y%m%d'), LPAD(pur_base.recid, 12, '0'))) AS latest_key
-            FROM tranfile2 pur_base
-            INNER JOIN tranfile1 pur_head ON pur_base.docnum = pur_head.docnum
-            WHERE pur_head.trncde = 'PUR'
-              AND pur_head.trndte <= '" . $date_to_sql . "'" . ($pcs_unmcde !== '' ? "
-              AND pur_base.unmcde = '" . $pcs_unmcde . "'" : "") . "
-            GROUP BY pur_base.itmcde
-        ) latest_cost_keys
-            ON latest_cost_keys.itmcde = pur_tranfile2.itmcde
-           AND latest_cost_keys.latest_key = CONCAT(DATE_FORMAT(pur_tranfile1.trndte, '%Y%m%d'), LPAD(pur_tranfile2.recid, 12, '0'))
-        WHERE pur_tranfile1.trncde = 'PUR'
-          AND pur_tranfile1.trndte <= '" . $date_to_sql . "'" . ($pcs_unmcde !== '' ? "
-          AND pur_tranfile2.unmcde = '" . $pcs_unmcde . "'" : "") . "
-    ) latest_cost_rows
-) latest_cost_data ON itemfile.itmcde = latest_cost_data.itmcde";
-
 $select_db_base = "SELECT
     itemfile.itmcde,
     itemfile.itmdsc,
@@ -215,8 +192,7 @@ $select_db_base = "SELECT
     COALESCE(sales_30.ryu_qty, 0) AS ryu_qty,
     COALESCE(sales_30.sold_qty_30, 0) AS sold_qty_30,
     COALESCE(stock_totals.current_total_stock, 0) AS current_total_stock,
-    COALESCE(stock_totals.current_stock, 0) AS current_stock,
-    COALESCE(latest_cost_data.latest_cost, 0) AS latest_cost
+    COALESCE(stock_totals.current_stock, 0) AS current_stock
 FROM itemfile
 LEFT JOIN (
     SELECT
@@ -243,8 +219,13 @@ LEFT JOIN (
     LEFT JOIN tranfile1 stock_tranfile1 ON stock_tranfile2.docnum = stock_tranfile1.docnum
     WHERE stock_tranfile2.itmcde IS NOT NULL
     GROUP BY stock_tranfile2.itmcde
-) stock_totals ON itemfile.itmcde = stock_totals.itmcde
-" . $latest_cost_join;
+) stock_totals ON itemfile.itmcde = stock_totals.itmcde";
+
+// Valuation is computed in PHP below, so sort it there; SQL keeps item order as the tie-break
+$sort_valuation_in_php = ($sort_field === 'current_inventory_valuation');
+if ($sort_valuation_in_php) {
+    $sort_field_sql = 'base.itmdsc';
+}
 
 $select_db = "SELECT
     base.itmcde,
@@ -257,16 +238,32 @@ $select_db = "SELECT
     base.current_total_stock,
     base.current_stock,
     base.sold_qty_30,
-    CASE WHEN base.sold_qty_30 = 0 THEN 0 ELSE (base.current_stock / base.sold_qty_30) END AS inventory_ratio,
-    base.latest_cost,
-    (base.current_stock * base.latest_cost) AS current_inventory_valuation
+    CASE WHEN base.sold_qty_30 = 0 THEN 0 ELSE (base.current_stock / base.sold_qty_30) END AS inventory_ratio
 FROM (" . $select_db_base . ") base
 ORDER BY " . $sort_field_sql . " " . $sort_order . ", base.itmdsc ASC";
 
 $stmt_main = $link->prepare($select_db);
 $stmt_main->execute();
+$report_rows = $stmt_main->fetchAll();
 
-$report_rows = array();
+// Cost follows the Sales Costing rule (resources/func_item_cost.php); fallback purchase UOM = pcs
+list($cost_cache, $pur_cost_cache) = get_item_cost_caches($link, array_column($report_rows, 'itmcde'));
+foreach ($report_rows as $row_idx => $row) {
+    $unit_cost = resolve_item_unit_cost($cost_cache, $pur_cost_cache, $row['itmcde'], $pcs_unmcde);
+    $report_rows[$row_idx]['latest_cost'] = $unit_cost;
+    $report_rows[$row_idx]['current_inventory_valuation'] = (float) $row['current_stock'] * $unit_cost;
+}
+
+if ($sort_valuation_in_php) {
+    usort($report_rows, function ($a, $b) use ($sort_order) {
+        $cmp = $a['current_inventory_valuation'] <=> $b['current_inventory_valuation'];
+        if ($sort_order === 'DESC') {
+            $cmp = -$cmp;
+        }
+        return $cmp !== 0 ? $cmp : strcasecmp((string) $a['itmdsc'], (string) $b['itmdsc']);
+    });
+}
+
 $total_tiktok = 0;
 $total_lazada = 0;
 $total_shopee = 0;
@@ -275,8 +272,7 @@ $total_ryu = 0;
 $total_current_total_stock = 0;
 $total_valuation = 0;
 
-while ($rs_main = $stmt_main->fetch()) {
-    $report_rows[] = $rs_main;
+foreach ($report_rows as $rs_main) {
 
     $total_tiktok += (float) $rs_main["tiktok_qty"];
     $total_lazada += (float) $rs_main["lazada_qty"];

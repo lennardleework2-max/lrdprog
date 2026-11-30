@@ -11,6 +11,7 @@
 	require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
     require_once('resources/func_pdf2tab.php');
+    require_once('resources/func_item_cost.php');
 
     ob_start();
 
@@ -208,6 +209,7 @@
                 tranfile1.trncde as tranfile1_trncde,
                 tranfile2.docnum as tranfile2_docnum,
                 tranfile2.untprc as tranfile2_untprc,
+                tranfile2.unmcde as tranfile2_unmcde,
                 tranfile1.ordernum as tranfile1_ordernum,
                 customerfile.cusdsc as customerfile_cusdsc,
                 supplierfile.suppdsc as supplierfile_suppdsc,
@@ -224,6 +226,9 @@
             ORDER BY tranfile2.itmcde ASC, tranfile1.trndte ASC, tranfile2.recid ASC";
         $stmt_main2 = $link->prepare($select_db2);
         $stmt_main2->execute($item_codes);
+
+        // Cost per unit follows the Sales Costing rule (resources/func_item_cost.php)
+        list($cost_cache, $pur_cost_cache) = get_item_cost_caches($link, $item_codes);
 
         $transactions_by_item = array();
         $in_totals = array();
@@ -265,6 +270,7 @@
                 'supp_or_cus' => (string)$supp_or_cus,
                 'buyer_name' => (string)$rs_main2["buyer_name"],
                 'tranfile2_untprc' => (float)$rs_main2["tranfile2_untprc"],
+                'unit_cost' => resolve_item_unit_cost($cost_cache, $pur_cost_cache, $item_code, $rs_main2["tranfile2_unmcde"]),
                 'tranfile2_stkqty' => $qty_value
             );
         }
@@ -328,7 +334,7 @@
                 );
 
                 if($transaction_row["tranfile2_stkqty"] > 0){
-                    $tab_row['cost'] = number_format($transaction_row["tranfile2_untprc"],2);
+                    $tab_row['cost'] = number_format($transaction_row["unit_cost"],2);
                     $tab_row['in'] = number_format($transaction_row["tranfile2_stkqty"]);
                 }else if($transaction_row["tranfile2_stkqty"] < 0){
                     $tab_row['price'] = number_format($transaction_row["tranfile2_untprc"],2);
@@ -402,7 +408,7 @@
             }
 
             if($transaction_row["tranfile2_stkqty"] > 0){
-                $pdf->ezPlaceData($pdf_columns['cost']['x'],$xtop,number_format($transaction_row["tranfile2_untprc"],2),9,"right");
+                $pdf->ezPlaceData($pdf_columns['cost']['x'],$xtop,number_format($transaction_row["unit_cost"],2),9,"right");
                 $pdf->ezPlaceData($pdf_columns['in']['x'],$xtop,number_format($transaction_row["tranfile2_stkqty"]),9,"right");
             }else if($transaction_row["tranfile2_stkqty"] < 0){
                 $pdf->ezPlaceData($pdf_columns['price']['x'],$xtop,number_format($transaction_row["tranfile2_untprc"],2),9,"right");

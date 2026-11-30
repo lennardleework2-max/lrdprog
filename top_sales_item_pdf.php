@@ -12,6 +12,7 @@ $DEBUG_ROLLING_SALES = false;
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
 	require_once('resources/func_pdf2tab.php');
+    require_once('resources/func_item_cost.php');
     require_once('vendor/autoload.php');
 
     use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -134,9 +135,6 @@ $DEBUG_ROLLING_SALES = false;
         error_log("[ROLLING_SALES] User Date Filter - From: " . ($date_from_sql ?: 'not set') . " | To: " . ($date_to_sql ?: 'not set'));
     }
 
-    // For cost lookup, use Date To if specified, otherwise current date
-    $latest_cost_date_to = !empty($date_to_sql) ? $date_to_sql : date("Y-m-d");
-
     $pcs_unmcde = '';
     $stmt_pcs = $link->prepare("SELECT unmcde FROM itemunitmeasurefile WHERE LOWER(unmdsc) = 'pcs' LIMIT 1");
     $stmt_pcs->execute();
@@ -230,31 +228,6 @@ if (!$is_tab_export) {
 
 // Rolling sales quantity uses subqueries independent of main date filter - always based on today's date
 // Pattern: SELECT SUM(tranfile2.stkqty) * -1 FROM tranfile1 LEFT JOIN tranfile2 WHERE itmcde=X AND trndte>=start AND trndte<=today
-$latest_cost_join = "
-LEFT JOIN (
-    SELECT latest_cost_rows.itmcde, latest_cost_rows.untprc AS latest_cost
-    FROM (
-        SELECT pur_tranfile2.itmcde, pur_tranfile2.untprc, pur_tranfile1.trndte, pur_tranfile2.recid
-        FROM tranfile2 pur_tranfile2
-        INNER JOIN tranfile1 pur_tranfile1 ON pur_tranfile2.docnum = pur_tranfile1.docnum
-        INNER JOIN (
-            SELECT pur_base.itmcde,
-                   MAX(CONCAT(DATE_FORMAT(pur_head.trndte, '%Y%m%d'), LPAD(pur_base.recid, 12, '0'))) AS latest_key
-            FROM tranfile2 pur_base
-            INNER JOIN tranfile1 pur_head ON pur_base.docnum = pur_head.docnum
-            WHERE pur_head.trncde = 'PUR'
-              AND pur_head.trndte <= '".$latest_cost_date_to."'" . ($pcs_unmcde !== '' ? "
-              AND pur_base.unmcde = '".$pcs_unmcde."'" : "") . "
-            GROUP BY pur_base.itmcde
-        ) latest_cost_keys
-            ON latest_cost_keys.itmcde = pur_tranfile2.itmcde
-           AND latest_cost_keys.latest_key = CONCAT(DATE_FORMAT(pur_tranfile1.trndte, '%Y%m%d'), LPAD(pur_tranfile2.recid, 12, '0'))
-        WHERE pur_tranfile1.trncde = 'PUR'
-          AND pur_tranfile1.trndte <= '".$latest_cost_date_to."'" . ($pcs_unmcde !== '' ? "
-          AND pur_tranfile2.unmcde = '".$pcs_unmcde."'" : "") . "
-    ) latest_cost_rows
-) latest_cost_data ON latest_cost_data.itmcde = sales_main.itmcde";
-
 $select_db_base="SELECT sales_main.itmdsc as itmdsc,
     sales_main.itmcde as itmcde,
     sales_main.tot_extprc,
@@ -263,7 +236,6 @@ $select_db_base="SELECT sales_main.itmdsc as itmdsc,
     COALESCE(rolling_sales.qty_past_30, 0) AS qty_past_30,
     COALESCE(rolling_sales.sales_past_60, 0) AS sales_past_60,
     COALESCE(rolling_sales.sales_past_90, 0) AS sales_past_90,
-    COALESCE(latest_cost_data.latest_cost, 0) AS latest_cost,
     COALESCE(current_stock_data.current_stock, 0) AS current_stock
     FROM (
         SELECT main_tranfile2.itmcde,
@@ -289,7 +261,6 @@ LEFT JOIN (
       AND t1.trndte <= '".$rolling_end_date."'
     GROUP BY t2.itmcde
 ) rolling_sales ON rolling_sales.itmcde = sales_main.itmcde
-".$latest_cost_join."
 LEFT JOIN (
     SELECT stock_tranfile2.itmcde,
         SUM(stock_tranfile2.stkqty) AS current_stock
@@ -308,8 +279,6 @@ $select_db = "SELECT base.itmdsc,
     base.sales_past_60,
     base.sales_past_90,
     base.current_stock,
-    base.latest_cost,
-    (base.latest_cost * base.current_stock) AS current_inventory_valuation,
     CASE WHEN base.tot_itmqty = 0 THEN 0 ELSE (base.current_stock / base.tot_itmqty) END AS current_stock_qty
     FROM (".$select_db_base.") base".$xorder;
 
@@ -345,6 +314,14 @@ $select_db = "SELECT base.itmdsc,
             error_log("  - Total Amount: " . $rs_main["tot_extprc"]);
             $debug_sample_count++;
         }
+    }
+
+    // Cost follows the Sales Costing rule (resources/func_item_cost.php); fallback purchase UOM = pcs
+    list($cost_cache, $pur_cost_cache) = get_item_cost_caches($link, array_column($report_rows, 'itmcde'));
+    foreach($report_rows as $row_idx => $row){
+        $unit_cost = resolve_item_unit_cost($cost_cache, $pur_cost_cache, $row['itmcde'], $pcs_unmcde);
+        $report_rows[$row_idx]['latest_cost'] = $unit_cost;
+        $report_rows[$row_idx]['current_inventory_valuation'] = $unit_cost * (float)$row['current_stock'];
     }
 
     // DEBUG: Log summary
