@@ -115,6 +115,12 @@
 .bp_pv_head{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:15px;padding-bottom:8px;border-bottom:3px solid #cccccc}
 .bp_pv_note{background:#eaf1fb;border-radius:10px;padding:8px 12px;margin:10px 0;font-size:13px}
 .bp_pv_note.ok{background:#e6f5ec}
+/* tick records: Select All / Deselect All bar (Add Payment panel + Sales records tab) */
+.bp_selbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#eef4ff;border:1px solid #cfe0ff;border-radius:10px;padding:7px 10px;margin:10px 0 8px;font-size:13px}
+.bp_selsum{flex:1 1 200px}
+.bp_selwarn{display:inline-block;color:#a65b00;font-weight:600}
+.bp_tbl input.form-check-input{cursor:pointer;vertical-align:-2px}
+#bp_preview tr.bp_locked td{opacity:.75}
 .bp_pv_list{overflow:auto;border:1px solid #dee2e6;border-radius:10px}
 #bp_modal .bp_tbl th,#bp_bmodal .bp_tbl th{background:#f7f8fa;color:#5f6b7a}
 .bp_pv_list .bp_tbl tfoot td{background:#f8f9fa;border-top:2px solid #212529;font-weight:700}

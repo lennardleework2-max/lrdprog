@@ -25,6 +25,19 @@ function bpa_post($key, $default = '')
     return isset($_POST[$key]) ? trim((string)$_POST[$key]) : $default;
 }
 
+// docnums[] posted as an array -> unique non-empty strings
+function bpa_post_list($key)
+{
+    $out = array();
+    foreach (isset($_POST[$key]) && is_array($_POST[$key]) ? $_POST[$key] : array() as $v) {
+        $v = trim((string)$v);
+        if ($v !== '') {
+            $out[$v] = true;
+        }
+    }
+    return array_keys($out);
+}
+
 if (!isset($_SESSION['userdesc']) || !isset($_SESSION['usercode'])) {
     bpa_fail('Your session has expired. Please log in again.');
 }
@@ -105,25 +118,26 @@ try {
         bpa_respond(array('status' => 1) + $page);
     }
 
-    // one page of a customer's sales records (all are matched oldest-first, then filtered / searched / paged)
+    // Sales records tab: one page of a customer's sales records; Paid rows can be ticked to set them Unpaid / Void
     if ($action === 'drs') {
         $cuscde = bpa_post('cuscde');
-        $sales = bp_customer_sales($link, $cuscde);
-        $alloc = bp_allocate($sales, bp_customer_payments($link, $cuscde));
-        $ordernum = array();
-        foreach ($sales as $s) {
-            $ordernum[$s['docnum']] = (string)$s['ordernum'];
+        $paid_by = array();     // payment recid => "Cash 11/28/2026"
+        $methods = bp_methods();
+        foreach (bp_customer_payments($link, $cuscde) as $p) {
+            $paid_by[(int)$p['recid']] = $methods[$p['method']] . ' ' . date('m/d/Y', strtotime($p['pay_date']));
         }
-        foreach ($alloc['rows'] as &$r) {
-            $r['ordernum'] = $ordernum[$r['docnum']];
+        $rows = bp_record_rows(bp_customer_sales($link, $cuscde), bp_customer_marks($link, $cuscde));
+        foreach ($rows as &$r) {
+            $r['paid_by'] = isset($paid_by[$r['payment_recid']]) ? $paid_by[$r['payment_recid']] : '';
         }
         unset($r);
-        bpa_respond(array('status' => 1) + bp_dr_page($alloc['rows'], bpa_post('filter', 'auto'), bpa_post('q'),
-                                                      (int)bpa_post('pageno', '1'), bpa_post('page_action', 'first_p')));
+        $tickable = function ($r) { return $r['state'] === 'paid'; };
+        bpa_respond(array('status' => 1) + bp_dr_page($rows, bpa_post('filter', 'auto'), bpa_post('q'),
+                                                      (int)bpa_post('pageno', '1'), bpa_post('page_action', 'first_p'), BP_PAGE_SIZE, $tickable));
     }
 
-    // which sales records a draft payment would mark paid (read-only)
-    if ($action === 'preview') {
+    // Add/Edit Payment form: the shop's sales records to tick (recid = payment being edited, its records come back ticked)
+    if ($action === 'records') {
         $cuscde = bpa_post('cuscde');
         $edit_recid = (int)bpa_post('recid', '0');
         if ($edit_recid > 0) {
@@ -133,18 +147,33 @@ try {
             }
             $cuscde = $existing['cuscde'];
         }
-        $amount = bp_parse_amount(bpa_post('amount'));
-        $method = bpa_post('method');
-        $status = $method === 'CHEQUE' ? bpa_post('status') : 'RECEIVED';
         if (bp_customer_name($link, $cuscde) === null) {
             bpa_fail('Shop not found.');
         }
-        $pay_date = bp_valid_date(bpa_post('pay_date')) ? bpa_post('pay_date') : $today;
-        $draft = ($amount === null || $amount <= 0) ? null    // no amount yet: just list the unpaid sales records
-               : array('amount' => $amount, 'status' => $status, 'pay_date' => $pay_date, 'cleared_date' => $status === 'CLEARED' ? $today : null);
-        bpa_respond(array('status' => 1, 'has_amount' => $draft ? 1 : 0) + bp_preview($link, $cuscde, $draft, $edit_recid, 10,
-                                                                                   (int)bpa_post('pv_pageno', '1'), bpa_post('pv_page_action', 'first_p'),
-                                                                                   bpa_post('pv_filter', 'auto'), bpa_post('pv_q')));
+        bpa_respond(array('status' => 1) + bp_payment_records($link, $cuscde, $edit_recid, 10, (int)bpa_post('pv_pageno', '1'),
+                                                               bpa_post('pv_page_action', 'first_p'), bpa_post('pv_filter', 'auto'), bpa_post('pv_q')));
+    }
+
+    // Sales records tab: set ticked Paid records back to Unpaid, or Void the mark
+    if ($action === 'unmark') {
+        if ($perm['edit'] !== 1) {
+            bpa_fail('You do not have permission to change paid records.');
+        }
+        $cuscde = bpa_post('cuscde');
+        $status = bpa_post('mark_status');
+        if (bp_customer_name($link, $cuscde) === null) {
+            bpa_fail('Shop not found.');
+        }
+        if ($status !== 'UNPAID' && $status !== 'VOID') {
+            bpa_fail('Unknown status.');
+        }
+        $changed = bp_set_marks($link, $cuscde, bpa_post_list('docnums'), $status, $usercode, date('Y-m-d H:i:s'));
+        if (!$changed) {
+            bpa_fail('None of the ticked records are marked paid any more. Please reload the list.');
+        }
+        bpa_log($link, 'edit', ($status === 'VOID' ? 'Voided' : 'Marked unpaid') . ' paid mark of ' . count($changed) . ' record(s) for customer ' . $cuscde . ': ' . implode(', ', $changed));
+        bpa_respond(array('status' => 1, 'count' => count($changed),
+                          'msg' => count($changed) . ' record' . (count($changed) === 1 ? '' : 's') . ($status === 'VOID' ? ' voided.' : ' set back to unpaid.')));
     }
 
     if ($action === 'get_payment') {
@@ -179,8 +208,9 @@ try {
             bpa_fail('A ' . bp_methods()[$v['method']] . ' payment of ' . number_format($v['amount'], 2) . ' on ' . date('m/d/Y', strtotime($v['pay_date'])) .
                      ' with the same reference is already recorded for this shop. Save it again anyway?', array('needs_confirm' => 1));
         }
+        $links = null;
         try {
-            $new_id = bp_save_payment($link, $v, $usercode, $today, $existing);
+            $new_id = bp_save_payment($link, $v, $usercode, $today, $existing, bpa_post_list('docnums'), $links);
         } catch (PDOException $ex) {
             if ($ex->getCode() === '23000') {
                 bpa_fail('This cheque is already recorded for this shop.', array('errors' => array('cheque_no' => 'This cheque is already recorded for this shop.')));
@@ -188,12 +218,15 @@ try {
             throw $ex;
         }
         $saved = bp_fetch_payment($link, $new_id);
+        $marked = ($links['ticked'] ? '; marked paid: ' . implode(', ', $links['ticked']) : '')
+                . ($links['unticked'] ? '; set back to unpaid: ' . implode(', ', $links['unticked']) : '');
         if ($existing) {
-            bpa_log($link, 'edit', 'Edited payment #' . $new_id . ': ' . bpa_describe($existing) . ' -> ' . bpa_describe($saved));
+            bpa_log($link, 'edit', 'Edited payment #' . $new_id . ': ' . bpa_describe($existing) . ' -> ' . bpa_describe($saved) . $marked);
         } else {
-            bpa_log($link, 'add', 'Added payment #' . $new_id . ': ' . bpa_describe($saved));
+            bpa_log($link, 'add', 'Added payment #' . $new_id . ': ' . bpa_describe($saved) . $marked);
         }
-        bpa_respond(array('status' => 1, 'msg' => 'Payment saved.', 'payment' => bpa_payment_out($saved)));
+        bpa_respond(array('status' => 1, 'msg' => 'Payment saved.', 'payment' => bpa_payment_out($saved),
+                          'ticked' => count($links['ticked']), 'unticked' => count($links['unticked'])));
     }
 
     if ($action === 'set_status') {
@@ -231,8 +264,9 @@ try {
         if (!$p) {
             bpa_fail('Payment not found. It may have been deleted already.');
         }
-        bp_delete_payment($link, $p);
-        bpa_log($link, 'delete', 'Deleted payment #' . $p['recid'] . ': ' . bpa_describe($p));
+        $unticked = bp_delete_payment($link, $p, $usercode);
+        bpa_log($link, 'delete', 'Deleted payment #' . $p['recid'] . ': ' . bpa_describe($p) .
+                ($unticked ? '; set back to unpaid: ' . implode(', ', $unticked) : ''));
         bpa_respond(array('status' => 1, 'msg' => 'Payment deleted.'));
     }
 

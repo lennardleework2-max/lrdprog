@@ -9,11 +9,13 @@
  *  - Cheques on hand = HOLD + FOR_DEPOSIT  (not collected yet)
  *  - Returned       = BOUNCED + CLOSED_ACCOUNT (never reduce what is owed)
  *
- * Matching: customer_payment money alone pays the customer's sales, oldest first (trndte, then docnum).
- * tranfile1.paydate is NOT used to decide what is paid.
- * Bridge: a fully covered sale with an empty paydate gets tranfile1.paydate + paydetails = BP_PAID_MARK.
- * Only paydates carrying that mark are ever cleared again; paydates typed by hand, set by the paid upload,
+ * Paid records: staff tick the sales records a payment pays in the Add/Edit Payment form. Each tick is a row in
+ * shop_paid_mark (one row per docnum, status PAID / UNPAID / VOID, payment_recid = the payment that ticked it).
+ * Only a PAID mark makes a record paid on this page; payment money no longer pays records by itself.
+ * A PAID mark sets tranfile1.paydate = the payment's date + paydetails = BP_PAID_MARK when the paydate is empty or already ours.
+ * Only paydates carrying that mark are ever changed or cleared; paydates typed by hand, set by the paid upload,
  * or by the old buyer payments are never changed. tranfile2 and trntot are never touched.
+ * Shop totals (sales, collected, outstanding) stay money based.
  *
  * bp_buyer_sales / bp_buyer_payments / bp_buyer_info / bp_search_buyers / bp_billing_statement stay for
  * Buyer Billing (trn_buyerbilling*.php), which still works per buyer on buyer_payment.
@@ -189,45 +191,159 @@ function bp_customer_name($link, $cuscde)
     return $name === false ? null : (trim((string)$name) !== '' ? $name : $cuscde);
 }
 
-/**
- * Writes the matching result to tranfile1: sets paydate on newly covered sales and clears it
- * from sales this module had marked that are no longer covered. Returns number of sales changed.
- */
-function bp_sync_customer($link, $cuscde)
-{
-    $sales = bp_customer_sales($link, $cuscde);
-    $result = bp_allocate($sales, bp_customer_payments($link, $cuscde));
+/* ---------------------------------------------------------------- paid marks (shop_paid_mark) */
 
-    $by_doc = array();
+// marks of a customer's sales records: docnum => array(status, payment_recid)
+function bp_customer_marks($link, $cuscde)
+{
+    $stmt = $link->prepare("SELECT m.docnum, m.status, m.payment_recid
+                            FROM shop_paid_mark m JOIN tranfile1 t ON t.docnum = m.docnum AND t.trncde = 'SAL'
+                            WHERE t.cuscde = ?");
+    $stmt->execute(array($cuscde));
+    $out = array();
+    while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $out[$r['docnum']] = array('status' => $r['status'], 'payment_recid' => (int)$r['payment_recid']);
+    }
+    return $out;
+}
+
+/**
+ * A customer's sales records with their paid state (pure, no DB), oldest first.
+ * state: paid (PAID mark) | unpaid | no_amount (total 0). mine = ticked by payment $payment_recid.
+ */
+function bp_record_rows($sales, $marks, $payment_recid = 0)
+{
+    usort($sales, function ($a, $b) {
+        $c = strcmp(substr((string)$a['trndte'], 0, 10), substr((string)$b['trndte'], 0, 10));
+        return $c !== 0 ? $c : strcmp((string)$a['docnum'], (string)$b['docnum']);
+    });
+    $rows = array();
     foreach ($sales as $s) {
+        $m = isset($marks[$s['docnum']]) ? $marks[$s['docnum']] : array('status' => '', 'payment_recid' => 0);
+        $total = bp_money($s['trntot']);
+        $paid = $m['status'] === 'PAID';
+        $rows[] = array(
+            'docnum' => $s['docnum'], 'ordernum' => isset($s['ordernum']) ? (string)$s['ordernum'] : '',
+            'buyer_name' => isset($s['buyer_name']) ? (string)$s['buyer_name'] : '',
+            'trndte' => substr((string)$s['trndte'], 0, 10), 'trntot' => $total,
+            'state' => $total <= BP_EPS ? 'no_amount' : ($paid ? 'paid' : 'unpaid'),
+            'mark' => $m['status'], 'payment_recid' => $paid ? $m['payment_recid'] : 0,
+            'mine' => $paid && $payment_recid > 0 && $m['payment_recid'] === (int)$payment_recid,
+        );
+    }
+    return $rows;
+}
+
+// paydate = $date with our mark, unless a paydate set elsewhere is already there
+function bp_set_paydate($link, $sale, $date)
+{
+    if (bp_has_paydate($sale['paydate']) && !bp_owned_mark((string)$sale['paydetails'])) {
+        return;
+    }
+    if (substr((string)$sale['paydate'], 0, 10) !== $date || $sale['paydetails'] !== BP_PAID_MARK) {
+        $link->prepare("UPDATE tranfile1 SET paydate = ?, paydetails = ? WHERE docnum = ? AND trncde = 'SAL'")
+             ->execute(array($date, BP_PAID_MARK, $sale['docnum']));
+    }
+}
+
+// clears the paydate only when this page set it
+function bp_clear_paydate($link, $sale)
+{
+    if (bp_has_paydate($sale['paydate']) && bp_owned_mark((string)$sale['paydetails'])) {
+        $link->prepare("UPDATE tranfile1 SET paydate = NULL, paydetails = '' WHERE docnum = ? AND trncde = 'SAL'")
+             ->execute(array($sale['docnum']));
+    }
+}
+
+// insert or update the one mark row of a record
+function bp_put_mark($link, $sale, $cuscde, $status, $payment_recid, $usercode, $now, $exists)
+{
+    if ($exists) {
+        $link->prepare("UPDATE shop_paid_mark SET cuscde = ?, ordernum = ?, status = ?, payment_recid = ?, updated_by = ?, updated_at = ? WHERE docnum = ?")
+             ->execute(array($cuscde, $sale['ordernum'], $status, $payment_recid, $usercode, $now, $sale['docnum']));
+    } else {
+        $link->prepare("INSERT INTO shop_paid_mark (cuscde, docnum, ordernum, payment_recid, status, usercode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+             ->execute(array($cuscde, $sale['docnum'], $sale['ordernum'], $payment_recid, $status, $usercode, $now));
+    }
+}
+
+/**
+ * Makes $docnums the records payment $payment_recid pays (call inside a transaction).
+ * Ticked: this customer's sales with an amount, not already paid by another payment -> PAID + paydate = $pay_date.
+ * Records this payment had ticked but are no longer in $docnums -> UNPAID + our paydate cleared.
+ * Returns array('ticked' => newly ticked docnums, 'unticked' => docnums set back to unpaid).
+ */
+function bp_link_records($link, $cuscde, $payment_recid, $pay_date, $docnums, $usercode, $now)
+{
+    $payment_recid = (int)$payment_recid;
+    $by_doc = array();
+    foreach (bp_customer_sales($link, $cuscde) as $s) {
         $by_doc[$s['docnum']] = $s;
     }
-
-    $set = $link->prepare("UPDATE tranfile1 SET paydate = ?, paydetails = ? WHERE docnum = ? AND trncde = 'SAL'");
-    $clear = $link->prepare("UPDATE tranfile1 SET paydate = NULL, paydetails = '' WHERE docnum = ? AND trncde = 'SAL'");
-    $changed = 0;
-
-    foreach ($result['rows'] as $r) {
-        if ($r['state'] === 'no_amount') {
+    $marks = bp_customer_marks($link, $cuscde);
+    $wanted = array();
+    foreach ((array)$docnums as $d) {
+        $d = (string)$d;
+        if (!isset($by_doc[$d]) || bp_money($by_doc[$d]['trntot']) <= BP_EPS) {
             continue;
         }
-        $s = $by_doc[$r['docnum']];
-        // never change a paydate this module did not set (by hand, Sales Paid Upload, old buyer payments)
-        if (bp_has_paydate($s['paydate']) && !bp_owned_mark((string)$s['paydetails'])) {
-            continue;
+        if (isset($marks[$d]) && $marks[$d]['status'] === 'PAID' && $marks[$d]['payment_recid'] !== $payment_recid) {
+            continue;       // already paid by another payment
         }
-        $current = bp_has_paydate($s['paydate']) ? substr((string)$s['paydate'], 0, 10) : '';
-        if ($r['state'] === 'paid') {
-            if ($current !== $r['paydate'] || $s['paydetails'] !== BP_PAID_MARK) {
-                $set->execute(array($r['paydate'], BP_PAID_MARK, $r['docnum']));
-                $changed++;
-            }
-        } elseif ($current !== '') {     // owned mark but no longer covered
-            $clear->execute(array($r['docnum']));
-            $changed++;
+        $wanted[$d] = true;
+    }
+
+    $out = array('ticked' => array(), 'unticked' => array());
+    foreach ($marks as $d => $m) {
+        if ($m['status'] === 'PAID' && $m['payment_recid'] === $payment_recid && !isset($wanted[$d])) {
+            bp_put_mark($link, $by_doc[$d], $cuscde, 'UNPAID', $payment_recid, $usercode, $now, true);
+            bp_clear_paydate($link, $by_doc[$d]);
+            $out['unticked'][] = $d;
         }
     }
-    return $changed;
+    foreach (array_keys($wanted) as $d) {
+        if (!isset($marks[$d]) || $marks[$d]['status'] !== 'PAID') {
+            bp_put_mark($link, $by_doc[$d], $cuscde, 'PAID', $payment_recid, $usercode, $now, isset($marks[$d]));
+            $out['ticked'][] = $d;
+        }
+        bp_set_paydate($link, $by_doc[$d], $pay_date);
+    }
+    return $out;
+}
+
+/**
+ * Sales records tab: sets PAID marks of this customer to UNPAID or VOID and clears our paydates.
+ * Returns the docnums changed.
+ */
+function bp_set_marks($link, $cuscde, $docnums, $status, $usercode, $now)
+{
+    if ($status !== 'UNPAID' && $status !== 'VOID') {
+        throw new InvalidArgumentException('Unknown mark status.');
+    }
+    $link->beginTransaction();
+    try {
+        $by_doc = array();
+        foreach (bp_customer_sales($link, $cuscde) as $s) {
+            $by_doc[$s['docnum']] = $s;
+        }
+        $marks = bp_customer_marks($link, $cuscde);
+        $changed = array();
+        foreach (array_unique(array_map('strval', (array)$docnums)) as $d) {
+            if (!isset($marks[$d]) || $marks[$d]['status'] !== 'PAID') {
+                continue;
+            }
+            bp_put_mark($link, $by_doc[$d], $cuscde, $status, $marks[$d]['payment_recid'], $usercode, $now, true);
+            bp_clear_paydate($link, $by_doc[$d]);
+            $changed[] = $d;
+        }
+        $link->commit();
+        return $changed;
+    } catch (Exception $ex) {
+        if ($link->inTransaction()) {
+            $link->rollBack();
+        }
+        throw $ex;
+    }
 }
 
 /* ---------------------------------------------------------------- summaries */
@@ -412,10 +528,11 @@ function bp_pager($totalrec, $pageno, $action, $limit)
 
 /**
  * One page of a buyer's DRs for the pop-up (pure, no DB).
- * $rows: bp_allocate() rows (+ ordernum), oldest first. $filter: All | Unpaid | Paid | auto
- * ('auto' = Unpaid when the buyer has unpaid DRs, else All). $q: part of a DR No. or Order No.
+ * $rows: bp_record_rows() / bp_allocate() rows (+ ordernum), oldest first. $filter: All | Unpaid | Paid | auto
+ * ('auto' = Unpaid when the buyer has unpaid DRs, else All). $q: part of a DR No., Order No. or buyer name.
+ * $tickable (optional): function(row) => bool; 'sel_ids' = [docnum, amount] of every tickable record in the filtered list (all pages).
  */
-function bp_dr_page($rows, $filter, $q, $pageno, $page_action, $limit = BP_PAGE_SIZE)
+function bp_dr_page($rows, $filter, $q, $pageno, $page_action, $limit = BP_PAGE_SIZE, $tickable = null)
 {
     $counts = array('All' => count($rows), 'Unpaid' => 0, 'Paid' => 0);
     foreach ($rows as $r) {
@@ -439,9 +556,17 @@ function bp_dr_page($rows, $filter, $q, $pageno, $page_action, $limit = BP_PAGE_
         $list[] = $r;
         $total_amount += $r['trntot'];
     }
+    $sel_ids = array();
+    if ($tickable) {
+        foreach ($list as $r) {
+            if ($tickable($r)) {
+                $sel_ids[] = array($r['docnum'], $r['trntot']);
+            }
+        }
+    }
     $pager = bp_pager(count($list), $pageno, $page_action, $limit);
     return array('rows' => array_slice($list, $pager['offset'], $limit), 'counts' => $counts, 'filter' => $filter,
-                 'totalrec' => count($list), 'total_amount' => bp_money($total_amount)) + $pager;
+                 'totalrec' => count($list), 'total_amount' => bp_money($total_amount), 'sel_ids' => $sel_ids) + $pager;
 }
 
 /**
@@ -816,10 +941,10 @@ function bp_status_dates($status, $existing, $today, $date = null)
 }
 
 /**
- * Inserts or updates a payment and re-matches the customer's sales, in one transaction.
- * Returns the payment recid.
+ * Inserts or updates a payment and marks the ticked sales records ($docnums) paid, in one transaction.
+ * Returns the payment recid; $links gets array('ticked' => [...], 'unticked' => [...]).
  */
-function bp_save_payment($link, $v, $usercode, $today, $existing = null)
+function bp_save_payment($link, $v, $usercode, $today, $existing = null, $docnums = array(), &$links = null)
 {
     $link->beginTransaction();
     try {
@@ -842,7 +967,8 @@ function bp_save_payment($link, $v, $usercode, $today, $existing = null)
             bp_insert($link, $rec);
             $recid = (int)$link->lastInsertId();
         }
-        bp_sync_customer($link, $v['cuscde']);
+        $cuscde = $existing ? $existing['cuscde'] : $v['cuscde'];
+        $links = bp_link_records($link, $cuscde, $recid, $v['pay_date'], $docnums, $usercode, date('Y-m-d H:i:s'));
         $link->commit();
         return $recid;
     } catch (Exception $ex) {
@@ -860,7 +986,6 @@ function bp_set_cheque_status($link, $payment, $status, $usercode, $today, $date
     try {
         $rec = array('status' => $status, 'updated_by' => $usercode, 'updated_at' => date('Y-m-d H:i:s')) + bp_status_dates($status, $payment, $today, $date);
         bp_update($link, $rec, (int)$payment['recid']);
-        bp_sync_customer($link, $payment['cuscde']);
         $link->commit();
     } catch (Exception $ex) {
         if ($link->inTransaction()) {
@@ -870,13 +995,15 @@ function bp_set_cheque_status($link, $payment, $status, $usercode, $today, $date
     }
 }
 
-function bp_delete_payment($link, $payment)
+// deletes a payment; the records it paid go back to unpaid. Returns the docnums set back to unpaid.
+function bp_delete_payment($link, $payment, $usercode = '')
 {
     $link->beginTransaction();
     try {
         $link->prepare("DELETE FROM customer_payment WHERE recid = ?")->execute(array((int)$payment['recid']));
-        bp_sync_customer($link, $payment['cuscde']);
+        $links = bp_link_records($link, $payment['cuscde'], (int)$payment['recid'], '', array(), $usercode, date('Y-m-d H:i:s'));
         $link->commit();
+        return $links['unticked'];
     } catch (Exception $ex) {
         if ($link->inTransaction()) {
             $link->rollBack();
@@ -904,56 +1031,26 @@ function bp_update($link, $rec, $recid)
 }
 
 /**
- * What a not-yet-saved payment would do: list of sales that would become paid / partly covered.
- * $draft: amount, status, pay_date, cleared_date (for a cleared cheque); $edit_recid = payment being edited (replaced).
+ * Records list of the Add/Edit Payment form: one page of the customer's sales records (filter / search / paging).
+ * $payment_recid = payment being edited (0 when adding): its records come back ticked ('ticked' = [docnum, amount], all pages).
+ * Tickable = unpaid records + records this payment already pays ('sel_ids' = all tickable matches, for Select All).
  */
-function bp_preview($link, $cuscde, $draft, $edit_recid = 0, $limit = 10, $pageno = 1, $page_action = 'first_p', $filter = 'auto', $q = '')
+function bp_payment_records($link, $cuscde, $payment_recid = 0, $limit = 10, $pageno = 1, $page_action = 'first_p', $filter = 'auto', $q = '')
 {
-    $sales = bp_customer_sales($link, $cuscde);
-    $payments = bp_customer_payments($link, $cuscde);
-    $before = bp_allocate($sales, $payments);
-
-    $after_payments = array();
-    foreach ($payments as $p) {
-        if ((int)$p['recid'] !== (int)$edit_recid) {
-            $after_payments[] = $p;
-        }
-    }
-    if ($draft) {       // no amount yet: "after" = current state without the payment being edited
-        $after_payments[] = array('recid' => PHP_INT_MAX, 'amount' => $draft['amount'], 'status' => $draft['status'],
-                                  'pay_date' => $draft['pay_date'], 'cleared_date' => isset($draft['cleared_date']) ? $draft['cleared_date'] : null);
-    }
-    $after = bp_allocate($sales, $after_payments);
-
-    $was = array();
-    foreach ($before['rows'] as $r) {
-        $was[$r['docnum']] = $r;
-    }
-    $ordernum = array();
-    $buyer_name = array();
-    foreach ($sales as $s) {
-        $ordernum[$s['docnum']] = (string)$s['ordernum'];
-        $buyer_name[$s['docnum']] = (string)$s['buyer_name'];
-    }
-    $changes = array();
-    $all = array();         // every sales record, oldest first: state = now, after = with this payment
+    $rows = bp_record_rows(bp_customer_sales($link, $cuscde), bp_customer_marks($link, $cuscde), $payment_recid);
+    $ticked = array();
     $open_count = 0;
     $open_owed = 0.0;
-    foreach ($after['rows'] as $r) {
-        $w = $was[$r['docnum']];
-        $row = array('docnum' => $r['docnum'], 'ordernum' => $ordernum[$r['docnum']], 'buyer_name' => $buyer_name[$r['docnum']], 'trndte' => $r['trndte'], 'trntot' => $r['trntot'],
-                     'state' => $w['state'], 'after' => $r['state'], 'applied' => $r['applied'], 'applied_before' => $w['applied']);
-        if ($r['state'] !== $w['state'] || abs($r['applied'] - $w['applied']) > BP_EPS) {
-            $changes[] = $row;
+    foreach ($rows as $r) {
+        if ($r['mine']) {
+            $ticked[] = array($r['docnum'], $r['trntot']);
         }
-        if ($w['state'] === 'unpaid' || $w['state'] === 'partial') {
+        if ($r['state'] === 'unpaid') {
             $open_count++;
-            $open_owed += $r['trntot'] - $w['applied'];
+            $open_owed += $r['trntot'];
         }
-        $all[] = $row;
     }
-    // filter (All / Unpaid / Paid), search (DocNum / Order No.) and paging
-    return array('changes' => $changes, 'open_count' => $open_count, 'open_owed' => bp_money($open_owed),
-                 'credit_after' => $after['credit'], 'credit_before' => $before['credit'])
-           + bp_dr_page($all, $filter, $q, $pageno, $page_action, $limit);
+    $tickable = function ($r) { return $r['state'] === 'unpaid' || $r['mine']; };
+    return array('ticked' => $ticked, 'open_count' => $open_count, 'open_owed' => bp_money($open_owed))
+           + bp_dr_page($rows, $filter, $q, $pageno, $page_action, $limit, $tickable);
 }

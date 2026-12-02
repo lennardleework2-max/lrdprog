@@ -33,6 +33,8 @@ function fresh_db()
     $link->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $link->exec("CREATE TABLE tranfile1 (docnum TEXT, trncde TEXT, ordernum TEXT, trndte TEXT, buyer_id TEXT, trntot REAL, paydate TEXT, paydetails TEXT, cuscde TEXT)");
     $link->exec("CREATE TABLE customerfile (cuscde TEXT, cusdsc TEXT)");
+    $link->exec("CREATE TABLE shop_paid_mark (recid INTEGER PRIMARY KEY AUTOINCREMENT, cuscde TEXT NOT NULL, docnum TEXT NOT NULL UNIQUE, ordernum TEXT,
+                 payment_recid INTEGER, status TEXT NOT NULL DEFAULT 'PAID', usercode TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT)");
     $link->exec("CREATE TABLE mf_buyers (buyer_id TEXT, buyer_name TEXT)");
     $link->exec("CREATE TABLE customer_payment (recid INTEGER PRIMARY KEY AUTOINCREMENT, cuscde TEXT, pay_date TEXT, amount REAL, method TEXT, status TEXT,
                  reference_no TEXT, bank_name TEXT, cheque_no TEXT, cheque_date TEXT, deposited_date TEXT, cleared_date TEXT, returned_date TEXT,
@@ -129,27 +131,23 @@ check('Same date: lower DR number first', $res['rows'][0]['docnum'] === 'SAL-1' 
 $link = fresh_db();
 check('Customer sales: only SAL records with that cuscde (PUR-1 ignored)', count(bp_customer_sales($link, 'S1')) === 3);
 pay($link, 'S1', array('pay_date' => '2026-10-20', 'amount' => '6,000', 'method' => 'CASH'));
-$a = dr($link, 'SAL-A');
-$b = dr($link, 'SAL-B');
-check('Step 1: Sale A marked paid Oct 20 via shop payments', $a['paydate'] === '2026-10-20' && $a['paydetails'] === BP_PAID_MARK, json_encode($a));
-check('Step 1: Sale B still unpaid', $b['paydate'] === null);
+check('Step 1: a payment with nothing ticked pays no record (no oldest-first matching)', dr($link, 'SAL-A')['paydate'] === null && dr($link, 'SAL-B')['paydate'] === null);
 $s = summary($link, 'S1');
-check('Step 1: S1 collected 6,000 / outstanding 4,000 / Partial', $s['collected'] == 6000 && $s['outstanding'] == 4000 && $s['status'] === 'Partial', json_encode($s));
+check('Step 1: S1 totals stay money based: collected 6,000 / outstanding 4,000 / Partial', $s['collected'] == 6000 && $s['outstanding'] == 4000 && $s['status'] === 'Partial', json_encode($s));
 
 $chq = pay($link, 'S1', array('pay_date' => '2026-11-05', 'amount' => '4000', 'method' => 'CHEQUE', 'bank_name' => 'BDO', 'cheque_no' => '777', 'cheque_date' => '2026-11-10', 'status' => 'HOLD'));
 $s = summary($link, 'S1');
-check('Step 2: cheque on hold - B/C unchanged, on hand 4,000, net 0', dr($link, 'SAL-B')['paydate'] === null && $s['on_hand'] == 4000 && $s['net'] == 0 && $s['outstanding'] == 4000);
+check('Step 2: cheque on hold - on hand 4,000, net 0', $s['on_hand'] == 4000 && $s['net'] == 0 && $s['outstanding'] == 4000);
 
 $p = bp_fetch_payment($link, $chq);
 bp_set_cheque_status($link, $p, 'CLEARED', 'TESTER', '2026-11-10');
 $s = summary($link, 'S1');
-check('Step 3a: cheque cleared on Nov 10 - B and C get the cheque payment date Nov 5 (not today), S1 Paid', dr($link, 'SAL-B')['paydate'] === '2026-11-05' && dr($link, 'SAL-C')['paydate'] === '2026-11-05' && $s['status'] === 'Paid');
+check('Step 3a: cheque cleared - S1 Paid by money, records still unpaid (nothing ticked)', $s['status'] === 'Paid' && dr($link, 'SAL-B')['paydate'] === null);
 
 $p = bp_fetch_payment($link, $chq);
 bp_set_cheque_status($link, $p, 'BOUNCED', 'TESTER', '2026-11-12');
 $s = summary($link, 'S1');
 $p = bp_fetch_payment($link, $chq);
-check('Step 3b: cheque bounced - B and C back to unpaid, Sale A stays paid', dr($link, 'SAL-B')['paydate'] === null && dr($link, 'SAL-C')['paydate'] === null && dr($link, 'SAL-A')['paydate'] === '2026-10-20');
 check('Step 3b: bounced cheque counted as returned, outstanding back to 4,000', $s['returned'] == 4000 && $s['outstanding'] == 4000 && $s['collected'] == 6000);
 check('Step 3b: deposited / returned dates recorded', $p['deposited_date'] === '2026-11-10' && $p['returned_date'] === '2026-11-12', json_encode($p));
 
@@ -162,11 +160,11 @@ check('For Deposit on a picked date (11/04) while encoding on 11/20', $p['status
 bp_set_cheque_status($lk, $p, 'CLEARED', 'TESTER', '2026-11-20', '2026-11-06');
 $p = bp_fetch_payment($lk, $c2);
 check('Cleared on a picked date (11/06), deposit date kept (11/04)', $p['cleared_date'] === '2026-11-06' && $p['deposited_date'] === '2026-11-04', json_encode($p));
-check('Cleared cheque pays SAL-A with the cheque payment date 11/01', dr($lk, 'SAL-A')['paydate'] === '2026-11-01');
+check('Cheque status change does not touch sales records', dr($lk, 'SAL-A')['paydate'] === null);
 bp_set_cheque_status($lk, $p, 'BOUNCED', 'TESTER', '2026-11-20', '2026-11-08');
 $p = bp_fetch_payment($lk, $c2);
-check('Bounced on a picked date (11/08): returned date set, cleared date cleared, SAL-A unpaid again',
-      $p['returned_date'] === '2026-11-08' && $p['cleared_date'] === null && $p['deposited_date'] === '2026-11-04' && dr($lk, 'SAL-A')['paydate'] === null, json_encode($p));
+check('Bounced on a picked date (11/08): returned date set, cleared date cleared',
+      $p['returned_date'] === '2026-11-08' && $p['cleared_date'] === null && $p['deposited_date'] === '2026-11-04', json_encode($p));
 bp_set_cheque_status($lk, $p, 'CLOSED_ACCOUNT', 'TESTER', '2026-11-20', '2026-11-09');
 check('Closed Account uses the picked returned date', bp_fetch_payment($lk, $c2)['returned_date'] === '2026-11-09');
 check('Cleared date earlier than the old deposit date pulls the deposit date back', bp_status_dates('CLEARED', array('status' => 'FOR_DEPOSIT', 'deposited_date' => '2026-11-10'), '2026-11-20', '2026-11-05')
@@ -182,45 +180,117 @@ check('Status date: same day as payment and today are both fine', bp_status_date
       && bp_status_date_error('CLEARED', '2026-11-20', '2026-11-20') === null);
 check('Status date: Hold needs no date', bp_status_date_error('HOLD', '', '2026-11-20') === null);
 
-// edit the cash payment down to 4,000 -> Sale A no longer covered
-$cash = bp_customer_payments($link, 'S1');
 $cash_row = null;
-foreach ($cash as $c) {
+foreach (bp_customer_payments($link, 'S1') as $c) {
     if ($c['method'] === 'CASH') {
         $cash_row = $c;
     }
 }
-pay($link, 'S1', array('pay_date' => '2026-10-20', 'amount' => '4000', 'method' => 'CASH'), '2026-11-19', $cash_row);
-check('Edit payment down: Sale A un-marked (only 4,000 of 5,000 covered)', dr($link, 'SAL-A')['paydate'] === null);
-
 bp_delete_payment($link, bp_fetch_payment($link, $cash_row['recid']));
 $s = summary($link, 'S1');
 check('Delete payment: S1 back to Unpaid', $s['status'] === 'Unpaid' && $s['collected'] == 0);
 
-/* ---------------- tranfile1 pay markers do not affect collected totals ---------------- */
-pay($link, 'S2', array('pay_date' => '2026-11-01', 'amount' => '1500', 'method' => 'GCASH', 'reference_no' => '1009 882 341'));
-$x = dr($link, 'SAL-X');
-$z = dr($link, 'SAL-Z');
-check('Hand-typed paydate never changed, even though customer_payment now covers that sale', $x['paydate'] === '2026-10-03' && $x['paydetails'] === 'CASH');
-check('Cancelled 0-value sale untouched', $z['paydetails'] === 'CANCELLED');
-check('paydate ignored for matching: oldest sale (X) takes 1,000, Y only 500 -> Y stays unpaid in Sales', dr($link, 'SAL-Y')['paydate'] === null);
-$rows = bp_allocate(bp_customer_sales($link, 'S2'), bp_customer_payments($link, 'S2'))['rows'];
+/* ---------------- ticking records in the payment form (shop_paid_mark) ---------------- */
+function tick_pay($link, $shop, $fields, $docnums, $existing = null, &$links = null)
+{
+    $r = bp_validate_payment($link, $fields + array('cuscde' => $shop), '2026-11-30', $existing);
+    if ($r['errors']) {
+        throw new Exception('validation: ' . json_encode($r['errors']));
+    }
+    return bp_save_payment($link, $r['value'], 'TESTER', '2026-11-30', $existing, $docnums, $links);
+}
+function mark($link, $docnum)
+{
+    $stmt = $link->prepare("SELECT * FROM shop_paid_mark WHERE docnum = ?");
+    $stmt->execute(array($docnum));
+    return $stmt->fetch(PDO::FETCH_ASSOC);
+}
+function mark_count($link)
+{
+    return (int)$link->query("SELECT COUNT(*) FROM shop_paid_mark")->fetchColumn();
+}
+
+$lt = fresh_db();
+$links = null;
+$p1 = tick_pay($lt, 'S1', array('pay_date' => '2026-11-28', 'amount' => '7000', 'method' => 'CASH'), array('SAL-A', 'SAL-C'), null, $links);
+check('Tick: A and C become PAID marks linked to the payment', mark($lt, 'SAL-A')['status'] === 'PAID' && (int)mark($lt, 'SAL-A')['payment_recid'] === $p1
+      && mark($lt, 'SAL-C')['status'] === 'PAID' && mark($lt, 'SAL-A')['ordernum'] === 'O-A' && mark($lt, 'SAL-A')['cuscde'] === 'S1' && mark($lt, 'SAL-A')['usercode'] === 'TESTER');
+check('Tick: paydate = Payment Date with "Paid via shop payments"', dr($lt, 'SAL-A') === array('paydate' => '2026-11-28', 'paydetails' => BP_PAID_MARK)
+      && dr($lt, 'SAL-C')['paydate'] === '2026-11-28');
+check('Tick: unticked B stays unpaid, no mark row', dr($lt, 'SAL-B')['paydate'] === null && mark($lt, 'SAL-B') === false);
+check('Tick: save reports A and C as newly ticked', $links === array('ticked' => array('SAL-A', 'SAL-C'), 'unticked' => array()), json_encode($links));
+check('Tick: shop totals stay money based (7,000 of 10,000 collected)', summary($lt, 'S1')['outstanding'] == 3000);
+
+$p2 = tick_pay($lt, 'S1', array('pay_date' => '2026-11-29', 'amount' => '3000', 'method' => 'CASH', 'remarks' => 'second'), array('SAL-A', 'SAL-B', 'PUR-1', 'SAL-X', 'SAL-OT', 'NOPE'), null, $links);
+check('Second payment: A already paid by payment 1 is skipped (stays with payment 1)', (int)mark($lt, 'SAL-A')['payment_recid'] === $p1 && dr($lt, 'SAL-A')['paydate'] === '2026-11-28');
+check('Second payment: B ticked', (int)mark($lt, 'SAL-B')['payment_recid'] === $p2 && dr($lt, 'SAL-B')['paydate'] === '2026-11-29');
+check('Second payment: non-SAL, other shop and unknown docnums skipped', $links['ticked'] === array('SAL-B') && mark($lt, 'PUR-1') === false
+      && mark($lt, 'SAL-X') === false && mark($lt, 'SAL-OT') === false && mark_count($lt) === 3, json_encode($links));
+
+$rows = bp_record_rows(bp_customer_sales($lt, 'S1'), bp_customer_marks($lt, 'S1'), $p1);
 $st = array();
 foreach ($rows as $r) {
-    $st[] = $r['docnum'] . ':' . $r['state'] . ':' . $r['applied'];
+    $st[] = $r['docnum'] . ':' . $r['state'] . ':' . ($r['mine'] ? 'mine' : '-');
 }
-check('S2 sale states: X paid, Y partly (500), Z no amount', $st === array('SAL-X:paid:1000', 'SAL-Y:partial:500', 'SAL-Z:no_amount:0'), implode(' ', $st));
-$s = summary($link, 'S2');
-check('S2: collected comes only from 1,500 GCash in customer_payment', $s['collected'] == 1500 && $s['status'] === 'Partial', json_encode($s));
-check('Sale without a shop untouched', dr($link, 'SAL-P')['paydate'] === null);
+check('Record rows: oldest first, paid by marks, mine = ticked by payment 1', $st === array('SAL-A:paid:mine', 'SAL-B:paid:-', 'SAL-C:paid:mine'), implode(' ', $st));
 
-/* ---------------- paydate set by the old buyer payments is never changed ---------------- */
-$s = summary($link, 'S5');
-check('S5: sale marked paid by buyer payments still owes 7,650 here (no shop payment yet)', $s['outstanding'] == 7650 && $s['status'] === 'Unpaid', json_encode($s));
-bp_sync_customer($link, 'S5');
-check('Sync keeps the buyer-payments paydate and mark', dr($link, 'SAL-O')['paydate'] === '2026-10-21' && dr($link, 'SAL-O')['paydetails'] === 'Paid via buyer payments');
-pay($link, 'S5', array('pay_date' => '2026-11-19', 'amount' => '7650', 'method' => 'CASH'));
-check('Paying S5 in full: Paid, buyer-payments mark still untouched', summary($link, 'S5')['status'] === 'Paid' && dr($link, 'SAL-O')['paydetails'] === 'Paid via buyer payments');
+// edit payment 1: untick C, change the date -> C back to unpaid, A's paydate follows the new date
+$links = null;
+tick_pay($lt, 'S1', array('pay_date' => '2026-11-30', 'amount' => '7000', 'method' => 'CASH'), array('SAL-A'), bp_fetch_payment($lt, $p1), $links);
+check('Edit: unticked C -> UNPAID mark kept, paydate cleared', mark($lt, 'SAL-C')['status'] === 'UNPAID' && dr($lt, 'SAL-C') === array('paydate' => null, 'paydetails' => '')
+      && mark($lt, 'SAL-C')['updated_by'] === 'TESTER');
+check('Edit: new payment date moves A\'s paydate to 11/30', dr($lt, 'SAL-A')['paydate'] === '2026-11-30');
+check('Edit: reports C as unticked, nothing newly ticked', $links === array('ticked' => array(), 'unticked' => array('SAL-C')), json_encode($links));
+check('Edit: payment 2\'s record B untouched', dr($lt, 'SAL-B')['paydate'] === '2026-11-29' && mark($lt, 'SAL-B')['status'] === 'PAID');
+
+// tick C again with payment 2 -> the same mark row is reused (UNIQUE docnum)
+tick_pay($lt, 'S1', array('pay_date' => '2026-11-29', 'amount' => '3000', 'method' => 'CASH', 'remarks' => 'second'), array('SAL-B', 'SAL-C'), bp_fetch_payment($lt, $p2));
+check('Re-tick: C PAID again, now by payment 2, still one row per record', mark($lt, 'SAL-C')['status'] === 'PAID' && (int)mark($lt, 'SAL-C')['payment_recid'] === $p2 && mark_count($lt) === 3);
+
+// cheque status changes never touch records
+bp_set_cheque_status($lt, bp_fetch_payment($lt, $p2), 'CLEARED', 'TESTER', '2026-11-30');
+check('Payment status change leaves its ticked records alone', dr($lt, 'SAL-B')['paydate'] === '2026-11-29');
+
+// delete payment 2 -> its records go back to unpaid; payment 1's record stays
+$back = bp_delete_payment($lt, bp_fetch_payment($lt, $p2), 'TESTER');
+sort($back);
+check('Delete: payment 2\'s records B and C back to UNPAID with paydate cleared', $back === array('SAL-B', 'SAL-C') && mark($lt, 'SAL-B')['status'] === 'UNPAID'
+      && dr($lt, 'SAL-B')['paydate'] === null && dr($lt, 'SAL-C')['paydate'] === null, json_encode($back));
+check('Delete: payment 1\'s record A still paid', mark($lt, 'SAL-A')['status'] === 'PAID' && dr($lt, 'SAL-A')['paydate'] === '2026-11-30');
+
+// Sales records tab: Mark as Unpaid / Void
+$changed = bp_set_marks($lt, 'S1', array('SAL-A', 'SAL-B', 'SAL-X'), 'VOID', 'ADMIN', '2026-11-30 10:00:00');
+check('Void: only PAID marks of this shop change (A); B already unpaid, X other shop', $changed === array('SAL-A') && mark($lt, 'SAL-A')['status'] === 'VOID'
+      && mark($lt, 'SAL-A')['updated_by'] === 'ADMIN' && dr($lt, 'SAL-A')['paydate'] === null, json_encode($changed));
+tick_pay($lt, 'S1', array('pay_date' => '2026-11-30', 'amount' => '7000', 'method' => 'CASH'), array('SAL-A'), bp_fetch_payment($lt, $p1));
+check('A voided record can be ticked again (row reused)', mark($lt, 'SAL-A')['status'] === 'PAID' && mark_count($lt) === 3);
+check('Mark as Unpaid', bp_set_marks($lt, 'S1', array('SAL-A'), 'UNPAID', 'ADMIN', '2026-11-30 10:00:00') === array('SAL-A')
+      && mark($lt, 'SAL-A')['status'] === 'UNPAID' && dr($lt, 'SAL-A')['paydate'] === null);
+$bad = false;
+try {
+    bp_set_marks($lt, 'S1', array('SAL-A'), 'PAID', 'ADMIN', '2026-11-30 10:00:00');
+} catch (InvalidArgumentException $e) {
+    $bad = true;
+}
+check('Sales records tab cannot set PAID (only through a payment)', $bad);
+
+/* ---------------- paydates this page did not set are never changed ---------------- */
+$lh = fresh_db();
+$px = tick_pay($lh, 'S2', array('pay_date' => '2026-11-01', 'amount' => '1500', 'method' => 'GCASH', 'reference_no' => '1009 882 341'), array('SAL-X', 'SAL-Y', 'SAL-Z'));
+check('Hand-typed paydate kept when ticked (mark saved, paydate not overwritten)', dr($lh, 'SAL-X') === array('paydate' => '2026-10-03', 'paydetails' => 'CASH')
+      && mark($lh, 'SAL-X')['status'] === 'PAID');
+check('Y ticked: paid 11/01', dr($lh, 'SAL-Y')['paydate'] === '2026-11-01');
+check('Zero-value record cannot be ticked', mark($lh, 'SAL-Z') === false && dr($lh, 'SAL-Z')['paydetails'] === 'CANCELLED');
+bp_delete_payment($lh, bp_fetch_payment($lh, $px));
+check('Deleting the payment never clears a hand-typed paydate', dr($lh, 'SAL-X')['paydate'] === '2026-10-03' && mark($lh, 'SAL-X')['status'] === 'UNPAID');
+check('Sale without a shop untouched', dr($lh, 'SAL-P')['paydate'] === null);
+pay($lh, 'S5', array('pay_date' => '2026-11-19', 'amount' => '7650', 'method' => 'CASH'));
+check('Paying S5 without ticks: buyer-payments paydate and mark untouched', dr($lh, 'SAL-O') === array('paydate' => '2026-10-21', 'paydetails' => 'Paid via buyer payments'));
+add_shop($lh, 'S11', 'RYU Old Mark', array('SAL-OS' => array('2026-09-01', 2000, '2026-10-01', BP_PAID_MARK)));
+pay($lh, 'S11', array('pay_date' => '2026-11-10', 'amount' => '500', 'method' => 'CASH'));
+check('Start fresh: an old "Paid via shop payments" paydate is left alone', dr($lh, 'SAL-OS')['paydate'] === '2026-10-01');
+check('Start fresh: that old record shows Unpaid on this page (no mark)',
+      bp_record_rows(bp_customer_sales($lh, 'S11'), bp_customer_marks($lh, 'S11'))[0]['state'] === 'unpaid');
 
 /* ---------------- validation ---------------- */
 $v = function ($fields) use ($link) {
@@ -266,55 +336,43 @@ check('Possible duplicate payment detected', bp_possible_duplicate($link, $r['va
 $s = summary($link, 'S4');
 check('Advance payment with no sales = credit 500', $s['credit'] == 500 && $s['status'] === 'Paid');
 
-/* ---------------- preview ---------------- */
+/* ---------------- Add Payment panel: records to tick (bp_payment_records) ---------------- */
 $link2 = fresh_db();
-$pv = bp_preview($link2, 'S1', array('amount' => 6000, 'status' => 'RECEIVED', 'pay_date' => '2026-11-19'));
-$states = array();
-foreach ($pv['changes'] as $c) {
-    $states[] = $c['docnum'] . ':' . $c['after'];
-}
-check('Preview: A paid, B partly covered', $states === array('SAL-A:paid', 'SAL-B:partial'), implode(' ', $states));
-$pv = bp_preview($link2, 'S1', array('amount' => 6000, 'status' => 'HOLD', 'pay_date' => '2026-11-19'));
-check('Preview: cheque on hold changes nothing', count($pv['changes']) === 0);
-$pv = bp_preview($link2, 'S1', array('amount' => 12000, 'status' => 'RECEIVED', 'pay_date' => '2026-11-19'));
-check('Preview: overpayment shows 2,000 credit', abs($pv['credit_after'] - 2000) < 0.01);
-check('Preview wrote nothing', dr($link2, 'SAL-A')['paydate'] === null);
-$pv = bp_preview($link2, 'S1', null);
+$pv = bp_payment_records($link2, 'S1');
 $docs = array();
 foreach ($pv['rows'] as $o) {
     $docs[] = $o['docnum'] . ':' . $o['state'];
 }
-check('No amount yet: auto = Unpaid, all 3 records oldest first, owed 10,000', $pv['filter'] === 'Unpaid' && $docs === array('SAL-A:unpaid', 'SAL-B:unpaid', 'SAL-C:unpaid') && $pv['open_count'] === 3 && $pv['open_owed'] == 10000, implode(' ', $docs));
+check('Panel: auto = Unpaid, all 3 records oldest first, owed 10,000', $pv['filter'] === 'Unpaid' && $docs === array('SAL-A:unpaid', 'SAL-B:unpaid', 'SAL-C:unpaid') && $pv['open_count'] === 3 && $pv['open_owed'] == 10000, implode(' ', $docs));
 check('Panel counts: All 3 / Unpaid 3 / Paid 0', $pv['counts'] === array('All' => 3, 'Unpaid' => 3, 'Paid' => 0), json_encode($pv['counts']));
-$pv = bp_preview($link2, 'S1', array('amount' => 6000, 'status' => 'RECEIVED', 'pay_date' => '2026-11-19'));
-check('With amount: A unpaid now / paid after, B partly after (1,000)', $pv['rows'][0]['state'] === 'unpaid' && $pv['rows'][0]['after'] === 'paid'
-      && $pv['rows'][1]['after'] === 'partial' && abs($pv['rows'][1]['applied'] - 1000) < 0.01);
-check('With amount: filter still on Unpaid (counts use the current state)', $pv['counts']['Unpaid'] === 3 && count($pv['rows']) === 3);
-$pv = bp_preview($link2, 'S1', null, 0, 2, 1, 'next_p');
-check('Panel pages: 2 per page, page 2 has the 3rd record', $pv['xpageno'] === 2 && $pv['maxpage'] === 2 && $pv['offset'] === 2 && count($pv['rows']) === 1 && $pv['rows'][0]['docnum'] === 'SAL-C' && $pv['totalrec'] === 3);
-$pv = bp_preview($link2, 'S1', null, 0, 10, 1, 'first_p', 'Unpaid', 'O-B');
-check('Panel search by Order No.', count($pv['rows']) === 1 && $pv['rows'][0]['docnum'] === 'SAL-B');
-$pv = bp_preview($link2, 'S1', null, 0, 10, 1, 'first_p', 'All', 'sal-c');
+check('Panel: Select All list = all 3 unpaid with amounts; nothing ticked yet', $pv['sel_ids'] === array(array('SAL-A', 5000.0), array('SAL-B', 3000.0), array('SAL-C', 2000.0)) && $pv['ticked'] === array(), json_encode($pv['sel_ids']));
+$pv = bp_payment_records($link2, 'S1', 0, 2, 1, 'next_p');
+check('Panel pages: 2 per page, page 2 has the 3rd record, Select All still covers every page', $pv['xpageno'] === 2 && $pv['maxpage'] === 2 && count($pv['rows']) === 1
+      && $pv['rows'][0]['docnum'] === 'SAL-C' && count($pv['sel_ids']) === 3);
+$pv = bp_payment_records($link2, 'S1', 0, 10, 1, 'first_p', 'Unpaid', 'O-B');
+check('Panel search by Order No.: Select All only covers the matches', count($pv['rows']) === 1 && $pv['rows'][0]['docnum'] === 'SAL-B' && $pv['sel_ids'] === array(array('SAL-B', 3000.0)));
+$pv = bp_payment_records($link2, 'S1', 0, 10, 1, 'first_p', 'All', 'sal-c');
 check('Panel search by DocNum is case-insensitive', count($pv['rows']) === 1 && $pv['rows'][0]['docnum'] === 'SAL-C' && $pv['total_amount'] == 2000);
-$pv = bp_preview($link2, 'S2', null);
-check('Hand-paid record still unpaid (no customer_payment yet); zero record not under Unpaid', $pv['open_count'] === 2 && count($pv['rows']) === 2 && $pv['rows'][0]['docnum'] === 'SAL-X' && $pv['rows'][1]['docnum'] === 'SAL-Y');
-$pv = bp_preview($link2, 'S2', null, 0, 10, 1, 'first_p', 'Paid');
-check('Zero record is under Paid as no_amount', count($pv['rows']) === 1 && $pv['rows'][0]['docnum'] === 'SAL-Z' && $pv['rows'][0]['state'] === 'no_amount' && $pv['counts']['All'] === 3);
-pay($link2, 'S1', array('pay_date' => '2026-11-01', 'amount' => '5000', 'method' => 'CASH'));
-$pv = bp_preview($link2, 'S1', null, 0, 10, 1, 'first_p', 'Paid');
-check('After a 5,000 payment: Paid filter shows only SAL-A', count($pv['rows']) === 1 && $pv['rows'][0]['docnum'] === 'SAL-A' && $pv['counts'] === array('All' => 3, 'Unpaid' => 2, 'Paid' => 1), json_encode($pv['counts']));
-$pv = bp_preview($link2, 'S1', null);
-check('After a 5,000 payment: auto filter = Unpaid with B and C, owed 5,000', $pv['filter'] === 'Unpaid' && count($pv['rows']) === 2 && $pv['open_owed'] == 5000);
+$pv = bp_payment_records($link2, 'S2', 0, 10, 1, 'first_p', 'Paid');
+check('Zero record is under Paid as no_amount and not tickable', count($pv['rows']) === 1 && $pv['rows'][0]['state'] === 'no_amount' && $pv['sel_ids'] === array());
 
-/* ---------------- Add Payment panel: search by buyer name (mf_buyers via tranfile1.buyer_id) ---------------- */
+$pa = tick_pay($link2, 'S1', array('pay_date' => '2026-11-01', 'amount' => '5000', 'method' => 'CASH'), array('SAL-A'));
+$pv = bp_payment_records($link2, 'S1', 0, 10, 1, 'first_p', 'Paid');
+check('After ticking A: Paid filter shows only A, counts updated', count($pv['rows']) === 1 && $pv['rows'][0]['docnum'] === 'SAL-A' && $pv['counts'] === array('All' => 3, 'Unpaid' => 2, 'Paid' => 1), json_encode($pv['counts']));
+check('New payment: A (paid by another payment) is not tickable', $pv['sel_ids'] === array() && !$pv['rows'][0]['mine']);
+$pv = bp_payment_records($link2, 'S1', $pa, 10, 1, 'first_p', 'All');
+check('Editing the payment: A comes back ticked and tickable', $pv['ticked'] === array(array('SAL-A', 5000.0)) && $pv['rows'][0]['mine'] && count($pv['sel_ids']) === 3);
+$pv = bp_payment_records($link2, 'S1');
+check('After ticking A: auto = Unpaid with B and C, owed 5,000', $pv['filter'] === 'Unpaid' && count($pv['rows']) === 2 && $pv['open_owed'] == 5000);
+
 $link2->exec("UPDATE tranfile1 SET buyer_id = 'JUAN' WHERE docnum = 'SAL-C'");
-$pv = bp_preview($link2, 'S1', null, 0, 10, 1, 'first_p', 'All', 'juan st');
+$pv = bp_payment_records($link2, 'S1', 0, 10, 1, 'first_p', 'All', 'juan st');
 check('Panel search by buyer name (case-insensitive) finds only SAL-C', count($pv['rows']) === 1 && $pv['rows'][0]['docnum'] === 'SAL-C' && $pv['rows'][0]['buyer_name'] === 'Juan Store');
-$pv = bp_preview($link2, 'S1', null, 0, 10, 1, 'first_p', 'All', '');
+$pv = bp_payment_records($link2, 'S1', 0, 10, 1, 'first_p', 'All', '');
 check('Sale with no buyer has empty buyer_name', $pv['rows'][0]['buyer_name'] === '' && count($pv['rows']) === 3);
-$s1 = bp_customer_sales($link2, 'S1');
-$tab = bp_dr_page(bp_allocate($s1, bp_customer_payments($link2, 'S1'))['rows'], 'All', 'juan', 1, 'first_p');
-check('Shop Sales records tab search unchanged: buyer name does not match there', $tab['totalrec'] === 0);
+$tab = bp_dr_page(bp_record_rows(bp_customer_sales($link2, 'S1'), bp_customer_marks($link2, 'S1')), 'Paid', '', 1, 'first_p', BP_PAGE_SIZE,
+                  function ($r) { return $r['state'] === 'paid'; });
+check('Sales records tab: Paid rows are the tickable ones (for Mark as Unpaid / Void)', $tab['sel_ids'] === array(array('SAL-A', 5000.0)) && $tab['rows'][0]['mark'] === 'PAID');
 
 /* ---------------- re-entry of an old payment lands on the old DR ---------------- */
 $link4 = fresh_db();
@@ -414,9 +472,7 @@ check('Customer name from customerfile.cusdsc', bp_customer_name($link8, 'S1') =
 check('Non-RYU customer has no name here (treated as not found)', bp_customer_name($link8, 'S3') === null && bp_customer_name($link8, 'NOPE') === null);
 add_shop($link8, 'S11', 'RYU Old Mark', array('SAL-OS' => array('2026-09-01', 2000, '2026-10-01', 'Paid via shop payments')));
 pay($link8, 'S11', array('pay_date' => '2026-11-10', 'amount' => '500', 'method' => 'CASH'));
-check('A "Paid via shop payments" record that is not fully paid gets its paydate cleared (it is this page\'s own mark)',
-      dr($link8, 'SAL-OS')['paydate'] === null && dr($link8, 'SAL-OS')['paydetails'] === '', json_encode(dr($link8, 'SAL-OS')));
-pay($link8, 'S1', array('pay_date' => '2026-11-10', 'amount' => '5000', 'method' => 'CASH'));
+tick_pay($link8, 'S1', array('pay_date' => '2026-11-10', 'amount' => '5000', 'method' => 'CASH'), array('SAL-A'));
 check('Paid mark written to tranfile1.paydetails is "Paid via shop payments"', dr($link8, 'SAL-A')['paydetails'] === 'Paid via shop payments'
       && dr($link8, 'SAL-A')['paydate'] === '2026-11-10');
 $row = bp_fetch_payment($link8, 2);
@@ -477,15 +533,21 @@ for ($i = 0; $i < 2000; $i++) {
 }
 $link6->commit();
 $t0 = microtime(true);
-$pv = bp_preview($link6, 'BIG', array('amount' => 1550, 'status' => 'RECEIVED', 'pay_date' => '2026-11-19'));
+$pv = bp_payment_records($link6, 'BIG');
 $ms = (microtime(true) - $t0) * 1000;
 check('Panel, 2,000 records: only 10 rows sent, 200 pages (' . round($ms) . 'ms)', count($pv['rows']) === 10 && $pv['maxpage'] === 200 && $pv['totalrec'] === 2000 && $ms < 400);
-check('Panel, 2,000 records: first page = oldest, 15 will be paid, 16th partly', $pv['rows'][0]['docnum'] === 'SAL-00000' && $pv['rows'][9]['after'] === 'paid'
-      && count(array_filter($pv['changes'], function ($c) { return $c['after'] === 'paid'; })) === 15);
-$pv = bp_preview($link6, 'BIG', null, 0, 10, 1, 'last_p');
+check('Panel, 2,000 records: first page = oldest, Select All covers all 2,000', $pv['rows'][0]['docnum'] === 'SAL-00000' && count($pv['sel_ids']) === 2000);
+$pv = bp_payment_records($link6, 'BIG', 0, 10, 1, 'last_p');
 check('Panel, 2,000 records: last page = 200 with the newest 10', $pv['xpageno'] === 200 && $pv['rows'][9]['docnum'] === 'SAL-01999');
-$pv = bp_preview($link6, 'BIG', null, 0, 10, 1, 'first_p', 'All', 'ORD-1234');
+$pv = bp_payment_records($link6, 'BIG', 0, 10, 1, 'first_p', 'All', 'ORD-1234');
 check('Panel, 2,000 records: search finds ORD-1234', $pv['totalrec'] === 1 && $pv['rows'][0]['docnum'] === 'SAL-01234');
+$all = array_map(function ($p) { return $p[0]; }, bp_payment_records($link6, 'BIG')['sel_ids']);
+$t0 = microtime(true);
+$links = null;
+tick_pay($link6, 'BIG', array('pay_date' => '2026-11-30', 'amount' => '200000', 'method' => 'CASH'), $all, null, $links);
+$ms = (microtime(true) - $t0) * 1000;
+check('Select All + Save: 2,000 records marked paid in one save (' . round($ms) . 'ms)', count($links['ticked']) === 2000 && mark_count($link6) === 2000
+      && dr($link6, 'SAL-01999')['paydate'] === '2026-11-30');
 
 /* ---------------- Buyer Billing Statement (bp_billing_statement + PDF) ---------------- */
 function bs_sale($doc, $date, $amt) { return array('docnum' => $doc, 'trndte' => $date, 'trntot' => $amt, 'paydate' => null, 'paydetails' => '', 'ordernum' => 'O-' . $doc); }

@@ -149,9 +149,18 @@ require "includes/main_header.php";
                                 <input type="search" id="bp_dr_q" class="form-control" placeholder="Search DocNum or Order No." autocomplete="off">
                             </div>
                         </div>
+                        <?php if ($edit_crud == 1): ?>
+                        <div class="bp_selbar" id="bp_dr_selbar">
+                            <button type="button" class="btn btn-outline-primary btn-sm" id="bp_dr_all"><i class="bi bi-check2-all"></i> Select All</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="bp_dr_none"><i class="bi bi-x-lg"></i> Deselect All</button>
+                            <span class="bp_selsum" id="bp_dr_sum" aria-live="polite"></span>
+                            <button type="button" class="btn btn-warning btn-sm" id="bp_dr_unpaid" disabled><i class="bi bi-arrow-counterclockwise"></i> Mark as Unpaid</button>
+                            <button type="button" class="btn btn-outline-danger btn-sm" id="bp_dr_void" disabled><i class="bi bi-slash-circle"></i> Void</button>
+                        </div>
+                        <?php endif; ?>
                         <div style="overflow-x:auto">
                             <table class="bp_tbl bp_dr_tbl">
-                                <thead><tr><th>Sales record</th><th>Date</th><th class="r">Amount</th><th>Status</th></tr></thead>
+                                <thead><tr><th><?php if ($edit_crud == 1): ?><input type="checkbox" class="form-check-input me-2" id="bp_dr_head" aria-label="Tick all paid records on this page"><?php endif; ?>Sales record</th><th>Date</th><th class="r">Amount</th><th>Status</th></tr></thead>
                                 <tbody id="bp_b_drs"></tbody>
                                 <tfoot id="bp_b_drfoot"></tfoot>
                             </table>
@@ -167,7 +176,7 @@ require "includes/main_header.php";
                             </ul>
                         </nav>
                         <div class="small muted" id="bp_dr_info"></div>
-                        <div class="small muted mt-1"><i class="bi bi-info-circle"></i> Payments pay off the oldest sales records first.</div>
+                        <div class="small muted mt-1"><i class="bi bi-info-circle"></i> A record is paid when it is ticked in a payment. Tick Paid records here to set them back to Unpaid or Void them.</div>
                     </div>
                 </div>
             </div>
@@ -283,8 +292,12 @@ require "includes/main_header.php";
                         <div class="bp_preview" id="bp_preview">
                             <div class="bp_empty" id="bp_pv_empty"><i class="bi bi-shop"></i> Choose a shop to see its sales records.</div>
                             <div id="bp_pv_body" style="display:none">
-                                <div class="bp_pv_head"><b>Sales records</b><span>Owed <b class="amt amt-due" id="bp_pv_owed"></b></span></div>
-                                <div id="bp_pv_note" aria-live="polite"></div>
+                                <div class="bp_pv_head"><b>Sales records &mdash; tick the ones this payment pays</b><span>Unpaid <b class="amt amt-due" id="bp_pv_owed"></b></span></div>
+                                <div class="bp_selbar">
+                                    <button type="button" class="btn btn-outline-primary btn-sm" id="bp_pv_all"><i class="bi bi-check2-all"></i> Select All</button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" id="bp_pv_none"><i class="bi bi-x-lg"></i> Deselect All</button>
+                                    <span class="bp_selsum" id="bp_pv_sum" aria-live="polite"></span>
+                                </div>
                                 <div class="bp_pv_tools">
                                     <div class="bp_seg" role="group" aria-label="Filter sales records" id="bp_pv_seg"></div>
                                     <div class="bp_search"><i class="fas fa-search" aria-hidden="true"></i>
@@ -294,7 +307,7 @@ require "includes/main_header.php";
                                 </div>
                                 <div class="bp_pv_list">
                                     <table class="bp_tbl">
-                                        <thead><tr><th>Sales record</th><th>Date</th><th class="r">Amount</th><th>Status</th></tr></thead>
+                                        <thead><tr><th><input type="checkbox" class="form-check-input me-2" id="bp_pv_head" aria-label="Tick all records on this page">Sales record</th><th>Date</th><th class="r">Amount</th><th>Status</th></tr></thead>
                                         <tbody id="bp_pv_rows"></tbody>
                                         <tfoot id="bp_pv_foot"></tfoot>
                                     </table>
@@ -338,7 +351,7 @@ $(function () {
     // cheque statuses that need a date (picked by the user: they may encode it late)
     var SD_FIELD = { FOR_DEPOSIT: 'Date Deposited', CLEARED: 'Date Cleared', BOUNCED: 'Date Returned', CLOSED_ACCOUNT: 'Date Returned' };
     function chqDates(p) { return { FOR_DEPOSIT: p.deposited_date, CLEARED: p.cleared_date, BOUNCED: p.returned_date, CLOSED_ACCOUNT: p.returned_date }; }
-    var state = { search: '', status: 'All', sort: 'outstanding', current: null, pickedShop: null, dr: { filter: 'auto', q: '' }, py: { filter: 'All', q: '' } };
+    var state = { search: '', status: 'All', sort: 'outstanding', current: null, pickedShop: null, dr: { filter: 'auto', q: '', ticked: {} }, py: { filter: 'All', q: '' } };
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -441,7 +454,7 @@ $(function () {
     function openShop(id) {
         loadShop(id, function () {
             bootstrap.Tab.getOrCreateInstance(document.getElementById('bp_tab_pays')).show();
-            state.dr = { filter: 'auto', q: '' };
+            state.dr = { filter: 'auto', q: '', ticked: {} };
             state.py = { filter: 'All', q: '' };
             $('#bp_dr_q, #bp_py_q').val('');
             loadPays('first_p');
@@ -502,16 +515,21 @@ $(function () {
                pageno: $('#bp_dr_pageno').val() || 1, page_action: pageAction }).done(function (r) {
             if (!r.status || seq !== state.drSeq) return;
             state.dr.filter = r.filter;
+            state.dr.rows = r.rows;
+            state.dr.selIds = r.sel_ids;
             $('#bp_dr_seg').html(['All', 'Unpaid', 'Paid'].map(function (f) {
                 return '<button type="button" data-drf="' + f + '" aria-pressed="' + (r.filter === f) + '">' + f + '<span class="cnt">' + r.counts[f] + '</span></button>';
             }).join(''));
             $('#bp_b_drs').html(r.rows.length ? r.rows.map(function (d) {
-                var label = d.state === 'partial' ? peso(d.applied) + ' paid' : DR_LABEL[d.state];
                 var order = d.ordernum && d.ordernum !== d.docnum ? '<div class="muted small">' + esc(d.ordernum) + '</div>' : '';
-                var cls = d.state === 'no_amount' ? '' : 'pv-' + d.state;      // pv-paid (green) / pv-partial (yellow) / pv-unpaid (red)
-                return '<tr class="' + cls + '"><td class="pv_doc wrap-any"><b>' + esc(d.docnum) + '</b>' + order + '</td><td class="text-nowrap" data-label="Date">' + mdy(d.trndte) + '</td>' +
-                    '<td class="r amt" data-label="Amount">' + amt(d.trntot) + '</td><td class="pv_st">' + badge(d.state, label) + '</td></tr>';
+                var cls = d.state === 'no_amount' ? '' : 'pv-' + d.state;      // pv-paid (green) / pv-unpaid (red)
+                var cb = BP_PERM.edit && d.state === 'paid' ? '<input type="checkbox" class="form-check-input me-2" data-drt="' + esc(d.docnum) + '"' + (state.dr.ticked[d.docnum] !== undefined ? ' checked' : '') + ' aria-label="Tick ' + esc(d.docnum) + '">' : '';
+                var st = badge(d.state, DR_LABEL[d.state]) + (d.mark === 'VOID' ? ' ' + badge('no_amount', 'Void') : '') +
+                         (d.state === 'paid' && d.paid_by ? '<div class="small muted mt-1">by ' + esc(d.paid_by) + '</div>' : '');
+                return '<tr class="' + cls + '"><td class="pv_doc wrap-any">' + cb + '<b>' + esc(d.docnum) + '</b>' + order + '</td><td class="text-nowrap" data-label="Date">' + mdy(d.trndte) + '</td>' +
+                    '<td class="r amt" data-label="Amount">' + amt(d.trntot) + '</td><td class="pv_st">' + st + '</td></tr>';
             }).join('') : '<tr><td colspan="4"><div class="bp_empty">' + (r.counts.All ? 'No sales records match.' : 'No sales records for this shop yet.') + '</div></td></tr>');
+            drSelRender();
             $('#bp_b_drfoot').html(r.totalrec ? '<tr><td colspan="2" class="r fw-bold">TOTAL (' + r.totalrec + ' record' + (r.totalrec === 1 ? '' : 's') + ')</td><td class="r amt fw-bold">' + amt(r.total_amount) + '</td><td></td></tr>' : '');
             $('#bp_dr_pageno').val(r.maxpage ? r.xpageno : 0);
             var from = r.totalrec ? (r.xpageno - 1) * 20 + 1 : 0, to = Math.min(r.totalrec, r.xpageno * 20);
@@ -523,6 +541,46 @@ $(function () {
     var drTimer;
     $('#bp_dr_q').on('input', function () { var v = this.value; clearTimeout(drTimer); drTimer = setTimeout(function () { state.dr.q = $.trim(v); loadDrs('search'); }, 250); });
     $('.bp_dr_pager').on('click', '[data-dr-page]', function () { loadDrs($(this).data('dr-page')); });
+
+    // Sales records tab: tick Paid records (kept across pages) -> Mark as Unpaid / Void
+    function drSelRender() {
+        var ids = Object.keys(state.dr.ticked), total = 0;
+        ids.forEach(function (d) { total += state.dr.ticked[d]; });
+        $('#bp_dr_sum').text(ids.length ? plural(ids.length, 'record') + ' selected · ' + peso(total) : 'Tick Paid records to fix them');
+        $('#bp_dr_unpaid, #bp_dr_void').prop('disabled', !ids.length);
+        var boxes = (state.dr.rows || []).filter(function (d) { return d.state === 'paid'; });
+        $('#bp_dr_head').prop('checked', boxes.length > 0 && boxes.every(function (d) { return state.dr.ticked[d.docnum] !== undefined; }));
+    }
+    function drTick(docnum, amount, on) { if (on) state.dr.ticked[docnum] = amount; else delete state.dr.ticked[docnum]; }
+    $('#bp_b_drs').on('change', '[data-drt]', function () {
+        var doc = String($(this).data('drt')), row = (state.dr.rows || []).filter(function (d) { return d.docnum === doc; })[0];
+        drTick(doc, row ? row.trntot : 0, this.checked);
+        $(this).closest('tr').toggleClass('bp_ticked', this.checked);
+        drSelRender();
+    });
+    $('#bp_dr_head').on('change', function () {
+        var on = this.checked;
+        (state.dr.rows || []).forEach(function (d) { if (d.state === 'paid') drTick(d.docnum, d.trntot, on); });
+        $('#bp_b_drs [data-drt]').prop('checked', on);
+        drSelRender();
+    });
+    $('#bp_dr_all').on('click', function () { (state.dr.selIds || []).forEach(function (p) { drTick(p[0], p[1], true); }); $('#bp_b_drs [data-drt]').prop('checked', true); drSelRender(); });
+    $('#bp_dr_none').on('click', function () { state.dr.ticked = {}; $('#bp_b_drs [data-drt]').prop('checked', false); drSelRender(); });
+    function drUnmark(status) {
+        var ids = Object.keys(state.dr.ticked);
+        if (!ids.length) return;
+        var what = status === 'VOID' ? 'Void the paid mark of' : 'Mark as Unpaid';
+        if (!confirm(what + ' ' + plural(ids.length, 'record') + '?\n\nThey go back to Unpaid and the Pay Date set by Shop Payments is cleared. Pay Dates typed by hand or set by the Paid Upload are not touched.')) return;
+        $('#bp_dr_unpaid, #bp_dr_void').prop('disabled', true);
+        post({ event_action: 'unmark', cuscde: state.current, mark_status: status, docnums: ids }).done(function (r) {
+            if (!r.status) { toast(r.msg, true); drSelRender(); return; }
+            toast(r.msg);
+            state.dr.ticked = {};
+            refreshAfterChange();
+        }).fail(function () { drSelRender(); netFail(); });
+    }
+    $('#bp_dr_unpaid').on('click', function () { drUnmark('UNPAID'); });
+    $('#bp_dr_void').on('click', function () { drUnmark('VOID'); });
     function loadShop(id, after) {
         post({ event_action: 'customer', cuscde: id }).done(function (r) {
             if (!r.status) { toast(r.msg, true); return; }
@@ -658,7 +716,7 @@ $(function () {
         closeCombo();
         $('#bp_f_picked').empty();
         $(form).find('[data-field="shop"]').removeClass('has-err');
-        state.pv = { filter: 'auto', q: '', page: 1 };     // new shop: start again on Unpaid, no search
+        state.pv = newPv();     // new shop: start again on Unpaid, no search, nothing ticked
         $('#bp_pv_q').val('');
         if (!id) { updatePreview(); return; }
         post({ event_action: 'customer', cuscde: id }).done(function (r) {
@@ -711,79 +769,88 @@ $(function () {
     $('#bp_btn_add').on('click', function () { openPayment(null, 0); });
     modalEl.addEventListener('shown.bs.modal', function () { ($('#bp_f_shop_id').val() ? $('#bp_f_amount') : $('#bp_f_shop')).trigger('focus'); });
 
-    $('#bp_f_method').on('change', function () { setMethod(this.value); clearErrors(); updatePreview(); });
+    $('#bp_f_method').on('change', function () { setMethod(this.value); clearErrors(); });
     $('#bp_f_amount').on('blur', function () {
         var v = this.value.replace(/[\s,₱]/g, '');
         if (/^\d{1,9}(\.\d{1,2})?$/.test(v) && Number(v) > 0) this.value = amt(Number(v));
     });
-    $(form).on('input change', '#bp_f_amount, #bp_f_status, #bp_f_date', function () { updatePreview(); });
+    $(form).on('input change', '#bp_f_amount', function () { pvSelRender(); });
 
-    // sales records of the picked shop: All / Unpaid / Paid, search by DocNum or Order No., 10 per page.
-    // With an amount, highlights the records this payment will pay (view only).
+    // sales records of the picked shop: All / Unpaid / Paid, search by Order No., DocNum or buyer, 10 per page.
+    // Staff tick the records this payment pays (ticks are kept across pages / search and sent with Save).
     var pvTimer, pvSeq = 0;
     function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
-    // partly paid record: amount − paid = balance left
-    function balanceMath(total, paid) {
-        return '<div class="small muted mt-1 text-nowrap">' + peso(total) + ' − ' + peso(paid) + ' = <b class="amt-due">' + peso(Math.round((total - paid) * 100) / 100) + ' left</b></div>';
+    function newPv() { return { filter: 'auto', q: '', page: 1, ticked: {}, initial: {}, loaded: false, rows: [], selIds: [] }; }
+    function formAmount() { var v = Number(String($('#bp_f_amount').val()).replace(/[\s,₱]/g, '')); return isFinite(v) ? v : 0; }
+    function pvTicked() {
+        var ids = Object.keys(state.pv.ticked), total = 0;
+        ids.forEach(function (d) { total += state.pv.ticked[d]; });
+        return { ids: ids, total: Math.round(total * 100) / 100 };
+    }
+    function pvSelRender() {
+        if (!state.pv) return;
+        var t = pvTicked(), pay = formAmount();
+        var warn = t.ids.length && pay > 0 && Math.abs(t.total - pay) > 0.004
+            ? ' <span class="bp_selwarn"><i class="bi bi-exclamation-triangle"></i> ' + (t.total > pay ? 'more' : 'less') + ' than the payment amount (' + peso(pay) + ')</span>' : '';
+        $('#bp_pv_sum').html(t.ids.length ? '<b>' + plural(t.ids.length, 'record') + ' ticked · ' + peso(t.total) + '</b>' + warn
+                                          : '<span class="muted">Nothing ticked: the payment is saved without paying any record.</span>');
+        var boxes = state.pv.rows.filter(pvTickable);
+        $('#bp_pv_head').prop('checked', boxes.length > 0 && boxes.every(function (c) { return state.pv.ticked[c.docnum] !== undefined; }))
+                        .prop('disabled', !boxes.length);
+    }
+    function pvTickable(c) { return c.state === 'unpaid' || c.mine; }
+    function pvTick(docnum, amount, on) { if (on) state.pv.ticked[docnum] = amount; else delete state.pv.ticked[docnum]; }
+    function pvRow(c) {
+        var on = state.pv.ticked[c.docnum] !== undefined, tag, cls;
+        if (pvTickable(c)) {
+            tag = on ? badge('paid', 'Will be paid') : badge('unpaid', c.mine ? 'Will be unpaid' : 'Unpaid');
+            cls = on ? 'pv-paid' : 'pv-unpaid';
+        } else {
+            tag = badge(c.state, c.state === 'paid' ? 'Paid (other payment)' : DR_LABEL[c.state]);
+            cls = c.state === 'paid' ? 'pv-paid bp_locked' : '';
+        }
+        var cb = pvTickable(c) ? '<input type="checkbox" class="form-check-input me-2" data-pvt="' + esc(c.docnum) + '"' + (on ? ' checked' : '') + ' aria-label="Tick ' + esc(c.ordernum || c.docnum) + '">' : '';
+        // Order No. on top (DocNum when there is no order no.), buyer name underneath
+        var sub = '<div class="muted small">' + (c.buyer_name ? esc(c.buyer_name) + ' · ' : '') + esc(c.docnum) + '</div>';
+        return '<tr class="' + cls + '"><td class="pv_doc wrap-any">' + cb + '<b>' + esc(c.ordernum || c.docnum) + '</b>' + sub + '</td>' +
+            '<td class="text-nowrap" data-label="Date">' + mdy(c.trndte) + '</td><td class="r amt" data-label="Amount">' + amt(c.trntot) + '</td>' +
+            '<td class="pv_st">' + tag + '</td></tr>';
     }
     function updatePreview(pageAction) {
-        pageAction = pageAction || 'first_p';     // any form change goes back to page 1 (the records a payment pays first)
-        if (!state.pv) state.pv = { filter: 'auto', q: '', page: 1 };
+        pageAction = pageAction || 'first_p';
+        if (!state.pv) state.pv = newPv();
         clearTimeout(pvTimer);
         pvTimer = setTimeout(function () {
             var id = $('#bp_f_shop_id').val();
             $('#bp_pv_empty').toggle(!id);
             $('#bp_pv_body').toggle(!!id);
             if (!id) return;
-            var seq = ++pvSeq, method = $('#bp_f_method').val(), st = $('#bp_f_status').val();
-            post({ event_action: 'preview', cuscde: id, recid: $('#bp_f_recid').val(), amount: $('#bp_f_amount').val(), method: method, status: st, pay_date: $('#bp_f_date').val(),
+            var seq = ++pvSeq;
+            post({ event_action: 'records', cuscde: id, recid: $('#bp_f_recid').val(),
                    pv_pageno: state.pv.page, pv_page_action: pageAction, pv_filter: state.pv.filter, pv_q: state.pv.q })
                 .done(function (r) {
                     if (seq !== pvSeq || !r.status) return;
+                    if (!state.pv.loaded) {     // first load: records this payment already pays start ticked
+                        r.ticked.forEach(function (p) { state.pv.ticked[p[0]] = p[1]; state.pv.initial[p[0]] = p[1]; });
+                        state.pv.loaded = true;
+                    }
                     state.pv.page = r.xpageno;
                     state.pv.filter = r.filter;
-                    var counts = r.has_amount && !(method === 'CHEQUE' && st !== 'CLEARED');   // money that pays records now
+                    state.pv.rows = r.rows;
+                    state.pv.selIds = r.sel_ids;
                     $('#bp_pv_owed').text(peso(r.open_owed));
-
-                    var note;
-                    if (!r.has_amount) note = '<i class="bi bi-info-circle"></i> Enter an amount to see which unpaid records it will pay (oldest first).';
-                    else if (!counts) note = /BOUNCED|CLOSED/.test(st) ? '<i class="bi bi-exclamation-triangle"></i> A returned cheque does <b>not</b> pay any sales record.'
-                                                                       : '<i class="bi bi-hourglass-split"></i> Cheque on hand: <b>no sales record will be marked paid until it is Cleared.</b>';
-                    else {
-                        var willPay = r.changes.filter(function (c) { return c.after === 'paid' && c.state !== 'paid'; }).length;
-                        note = '<i class="bi bi-check-circle"></i> This payment will fully pay <b>' + plural(willPay, 'sales record') + '</b> (highlighted).' +
-                               (r.credit_after > r.credit_before + 0.004 ? ' ' + peso(r.credit_after) + ' will be kept as credit.' : '');
-                    }
-                    $('#bp_pv_note').html('<div class="bp_pv_note' + (counts ? ' ok' : '') + '">' + note + '</div>');
 
                     $('#bp_pv_seg').html(['All', 'Unpaid', 'Paid'].map(function (f) {
                         return '<button type="button" data-pvf="' + f + '" aria-pressed="' + (r.filter === f) + '">' + f + '<span class="cnt">' + r.counts[f] + '</span></button>';
                     }).join(''));
-
-                    $('#bp_pv_rows').html(r.rows.length ? r.rows.map(function (c) {
-                        var tag;
-                        // a record already partly paid by earlier payments needs only the rest: say how much was already paid
-                        if (counts && c.state !== 'paid' && c.after === 'paid') tag = '<span class="bp_badge s-paid"><i class="bi bi-check-circle-fill"></i>Will be paid</span>' +
-                            (c.state === 'partial' ? '<div class="small muted mt-1">' + peso(c.applied_before) + ' already paid, needs ' + peso(c.trntot - c.applied_before) + '</div>' : '');
-                        else if (counts && c.after === 'partial' && Math.abs(c.applied - c.applied_before) > 0.004) tag = '<span class="bp_badge s-partial"><i class="bi bi-circle-half"></i>' + peso(c.applied) + ' paid after</span>' + balanceMath(c.trntot, c.applied);
-                        else if (c.state === 'partial') tag = badge('partial', peso(c.applied_before) + ' paid') + balanceMath(c.trntot, c.applied_before);
-                        else tag = badge(c.state, DR_LABEL[c.state]);
-                        // row colour = status after this payment (current status when there is no amount / it doesn't pay yet)
-                        var shown = counts ? c.after : c.state;
-                        var cls = shown === 'no_amount' ? '' : 'pv-' + shown;     // pv-paid (green) / pv-partial (yellow) / pv-unpaid (red)
-                        // Order No. on top (DocNum when there is no order no.), buyer name underneath
-                        var sub = c.buyer_name ? '<div class="muted small">' + esc(c.buyer_name) + '</div>' : '';
-                        return '<tr class="' + cls + '"><td class="pv_doc wrap-any"><b>' + esc(c.ordernum || c.docnum) + '</b>' + sub + '</td>' +
-                            '<td class="text-nowrap" data-label="Date">' + mdy(c.trndte) + '</td><td class="r amt" data-label="Amount">' + amt(c.trntot) + '</td>' +
-                            '<td class="pv_st">' + tag + '</td></tr>';
-                    }).join('') : '<tr><td colspan="4"><div class="bp_empty">' +
-                        (!r.counts.All ? 'No sales records for this shop yet.' : 'No sales records match.') +
-                        (r.has_amount && !r.open_count ? ' The whole amount will be kept as credit.' : '') + '</div></td></tr>');
+                    $('#bp_pv_rows').html(r.rows.length ? r.rows.map(pvRow).join('') : '<tr><td colspan="4"><div class="bp_empty">' +
+                        (!r.counts.All ? 'No sales records for this shop yet.' : 'No sales records match.') + '</div></td></tr>');
                     $('#bp_pv_foot').html(r.totalrec ? '<tr><td colspan="2" class="r">TOTAL (' + plural(r.totalrec, 'record') + ')</td><td class="r amt">' + amt(r.total_amount) + '</td><td></td></tr>' : '');
 
                     $('#bp_pv_pageno').val(r.maxpage ? r.xpageno : 0);
                     $('.bp_pv_pager').toggle(r.maxpage > 1);
                     $('#bp_pv_info').text(r.totalrec ? 'Showing ' + (r.offset + 1) + '-' + (r.offset + r.rows.length) + ' of ' + r.totalrec + ', oldest first.' : '');
+                    pvSelRender();
                 });
         }, 250);
     }
@@ -791,22 +858,63 @@ $(function () {
     $('#bp_preview').on('click', '[data-pvf]', function () { state.pv.filter = $(this).data('pvf'); updatePreview('search'); });
     $('#bp_pv_q').on('input', function () { state.pv.q = $.trim(this.value); updatePreview('search'); })
                  .on('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });   // Enter must not save the payment
+    $('#bp_pv_rows').on('change', '[data-pvt]', function () {
+        var doc = String($(this).data('pvt')), c = state.pv.rows.filter(function (x) { return x.docnum === doc; })[0];
+        if (!c) return;
+        pvTick(doc, c.trntot, this.checked);
+        $(this).closest('tr').replaceWith(pvRow(c));
+        pvSelRender();
+    });
+    $('#bp_pv_head').on('change', function () {
+        var on = this.checked;
+        state.pv.rows.forEach(function (c) { if (pvTickable(c)) pvTick(c.docnum, c.trntot, on); });
+        $('#bp_pv_rows').html(state.pv.rows.map(pvRow).join(''));
+        pvSelRender();
+    });
+    $('#bp_pv_all').on('click', function () {
+        state.pv.selIds.forEach(function (p) { pvTick(p[0], p[1], true); });
+        if (state.pv.rows.length) $('#bp_pv_rows').html(state.pv.rows.map(pvRow).join(''));
+        pvSelRender();
+    });
+    $('#bp_pv_none').on('click', function () {
+        state.pv.ticked = {};
+        if (state.pv.rows.length) $('#bp_pv_rows').html(state.pv.rows.map(pvRow).join(''));
+        pvSelRender();
+    });
 
     form.addEventListener('submit', function (e) {
         e.preventDefault();
         if (!$('#bp_f_shop_id').val()) { showErrors({ shop: 'Select a RYU shop from the list.' }); return; }
+        if (!state.pv || !confirmTicks()) return;
         save(false);
     });
+    // confirm box when the save will mark records paid or set records back to unpaid
+    function confirmTicks() {
+        var t = pvTicked(), pay = formAmount(), date = $('#bp_f_date').val();
+        var dropped = Object.keys(state.pv.initial).filter(function (d) { return state.pv.ticked[d] === undefined; });
+        if (!t.ids.length && !dropped.length) return true;
+        var msg = '';
+        if (t.ids.length) {
+            msg += plural(t.ids.length, 'sales record') + ' (' + peso(t.total) + ') will be marked PAID with Pay Date ' + (date ? mdy(date) : '-') + '.';
+            if (pay > 0 && Math.abs(t.total - pay) > 0.004) {
+                msg += '\n\nWarning: the ticked total ' + peso(t.total) + ' is ' + (t.total > pay ? 'MORE' : 'LESS') + ' than the payment amount ' + peso(pay) + '.';
+            }
+        }
+        if (dropped.length) msg += (msg ? '\n\n' : '') + plural(dropped.length, 'record') + ' you unticked will go back to UNPAID.';
+        return confirm(msg + '\n\nSave this payment?');
+    }
     function save(confirmDup) {
         var btn = $('#bp_f_save').prop('disabled', true);
-        var data = $(form).serialize() + '&event_action=save' + (confirmDup ? '&confirm_dup=1' : '');
+        var data = $(form).serialize() + '&event_action=save' + (confirmDup ? '&confirm_dup=1' : '') +
+                   Object.keys(state.pv.ticked).map(function (d) { return '&docnums%5B%5D=' + encodeURIComponent(d); }).join('');
         post(data).done(function (r) {
             btn.prop('disabled', false);
             if (r.needs_confirm) { if (confirm(r.msg)) save(true); return; }
             if (!r.status) { if (r.errors) showErrors(r.errors); $('#bp_f_msg').text(r.msg); return; }
             var p = r.payment, edited = Number($('#bp_f_recid').val()) > 0;
             modal.hide();
-            toast((edited ? 'Payment updated: ' : 'Payment saved: ') + peso(p.amount) + ' ' + METHOD[p.method] + (p.method === 'CHEQUE' ? ' (' + STATUS[p.status] + ')' : '') + '.');
+            toast((edited ? 'Payment updated: ' : 'Payment saved: ') + peso(p.amount) + ' ' + METHOD[p.method] + (p.method === 'CHEQUE' ? ' (' + STATUS[p.status] + ')' : '') + '.' +
+                  (r.ticked ? ' ' + plural(r.ticked, 'record') + ' marked paid.' : '') + (r.unticked ? ' ' + plural(r.unticked, 'record') + ' set back to unpaid.' : ''));
             state.current = p.cuscde;
             bp_page('same');
         }).fail(function () { btn.prop('disabled', false); netFail(); });
