@@ -37,7 +37,7 @@ function fresh_db()
                  payment_recid INTEGER, status TEXT NOT NULL DEFAULT 'PAID', usercode TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT)");
     $link->exec("CREATE TABLE mf_buyers (buyer_id TEXT, buyer_name TEXT)");
     $link->exec("CREATE TABLE customer_payment (recid INTEGER PRIMARY KEY AUTOINCREMENT, cuscde TEXT, pay_date TEXT, amount REAL, method TEXT, status TEXT,
-                 reference_no TEXT, bank_name TEXT, cheque_no TEXT, cheque_date TEXT, deposited_date TEXT, cleared_date TEXT, returned_date TEXT,
+                 reference_no TEXT, bank_name TEXT, cheque_no TEXT, cheque_date TEXT, for_deposit_date TEXT, cleared_date TEXT, returned_date TEXT,
                  remarks TEXT, usercode TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT)");
     $link->exec("INSERT INTO mf_buyers VALUES ('JUAN','Juan Store'), ('ANA','Ana''s Ñiño Mart'), ('NOSALE','No Sales Yet'), ('OLD','Old Buyer')");
     $link->exec("INSERT INTO customerfile VALUES ('S1','RYU Tiktok'), ('S2','RYU Ñiño Shopee'), ('S3','Other Shop'), ('S4','RYU Empty'), ('S5','RYU Lazada')");
@@ -149,36 +149,76 @@ bp_set_cheque_status($link, $p, 'BOUNCED', 'TESTER', '2026-11-12');
 $s = summary($link, 'S1');
 $p = bp_fetch_payment($link, $chq);
 check('Step 3b: bounced cheque counted as returned, outstanding back to 4,000', $s['returned'] == 4000 && $s['outstanding'] == 4000 && $s['collected'] == 6000);
-check('Step 3b: deposited / returned dates recorded', $p['deposited_date'] === '2026-11-10' && $p['returned_date'] === '2026-11-12', json_encode($p));
+check('Step 3b: for deposit / returned dates recorded', $p['for_deposit_date'] === '2026-11-10' && $p['returned_date'] === '2026-11-12', json_encode($p));
 
 /* ---------------- cheque status dates picked by the user (encoded late) ---------------- */
 $lk = fresh_db();
 $c2 = pay($lk, 'S1', array('pay_date' => '2026-11-01', 'amount' => '5000', 'method' => 'CHEQUE', 'bank_name' => 'BPI', 'cheque_no' => 'D1', 'cheque_date' => '2026-11-03', 'status' => 'HOLD'));
 bp_set_cheque_status($lk, bp_fetch_payment($lk, $c2), 'FOR_DEPOSIT', 'TESTER', '2026-11-20', '2026-11-04');
 $p = bp_fetch_payment($lk, $c2);
-check('For Deposit on a picked date (11/04) while encoding on 11/20', $p['status'] === 'FOR_DEPOSIT' && $p['deposited_date'] === '2026-11-04' && $p['cleared_date'] === null, json_encode($p));
+check('For Deposit on a picked date (11/04) while encoding on 11/20', $p['status'] === 'FOR_DEPOSIT' && $p['for_deposit_date'] === '2026-11-04' && $p['cleared_date'] === null, json_encode($p));
+check('For Deposit still counts as on hand', summary($lk, 'S1')['on_hand'] == 5000);
 bp_set_cheque_status($lk, $p, 'CLEARED', 'TESTER', '2026-11-20', '2026-11-06');
 $p = bp_fetch_payment($lk, $c2);
-check('Cleared on a picked date (11/06), deposit date kept (11/04)', $p['cleared_date'] === '2026-11-06' && $p['deposited_date'] === '2026-11-04', json_encode($p));
+check('Cleared on a picked date (11/06), for deposit date kept (11/04)', $p['cleared_date'] === '2026-11-06' && $p['for_deposit_date'] === '2026-11-04', json_encode($p));
 check('Cheque status change does not touch sales records', dr($lk, 'SAL-A')['paydate'] === null);
 bp_set_cheque_status($lk, $p, 'BOUNCED', 'TESTER', '2026-11-20', '2026-11-08');
 $p = bp_fetch_payment($lk, $c2);
 check('Bounced on a picked date (11/08): returned date set, cleared date cleared',
-      $p['returned_date'] === '2026-11-08' && $p['cleared_date'] === null && $p['deposited_date'] === '2026-11-04', json_encode($p));
+      $p['returned_date'] === '2026-11-08' && $p['cleared_date'] === null && $p['for_deposit_date'] === '2026-11-04', json_encode($p));
 bp_set_cheque_status($lk, $p, 'CLOSED_ACCOUNT', 'TESTER', '2026-11-20', '2026-11-09');
 check('Closed Account uses the picked returned date', bp_fetch_payment($lk, $c2)['returned_date'] === '2026-11-09');
-check('Cleared date earlier than the old deposit date pulls the deposit date back', bp_status_dates('CLEARED', array('status' => 'FOR_DEPOSIT', 'deposited_date' => '2026-11-10'), '2026-11-20', '2026-11-05')
-      === array('deposited_date' => '2026-11-05', 'cleared_date' => '2026-11-05', 'returned_date' => null));
+check('Cleared date earlier than the old for deposit date pulls it back', bp_status_dates('CLEARED', array('status' => 'FOR_DEPOSIT', 'for_deposit_date' => '2026-11-10'), '2026-11-20', '2026-11-05')
+      === array('for_deposit_date' => '2026-11-05', 'cleared_date' => '2026-11-05', 'returned_date' => null));
+check('Cleared with no for deposit date: cleared = deposited, same date filled', bp_status_dates('CLEARED', array('status' => 'HOLD'), '2026-11-20', '2026-11-07')
+      === array('for_deposit_date' => '2026-11-07', 'cleared_date' => '2026-11-07', 'returned_date' => null));
 check('No picked date: today is used', bp_status_dates('CLEARED', null, '2026-11-20')['cleared_date'] === '2026-11-20');
-check('Hold has no dates', bp_status_dates('HOLD', array('status' => 'CLEARED', 'deposited_date' => '2026-11-04'), '2026-11-20', '2026-11-05')
-      === array('deposited_date' => null, 'cleared_date' => null, 'returned_date' => null));
+check('Hold has no dates', bp_status_dates('HOLD', array('status' => 'CLEARED', 'for_deposit_date' => '2026-11-04'), '2026-11-20', '2026-11-05')
+      === array('for_deposit_date' => null, 'cleared_date' => null, 'returned_date' => null));
 check('Status date: required', bp_status_date_error('CLEARED', '', '2026-11-20') === 'Date cleared is required.');
 check('Status date: not in the future', strpos((string)bp_status_date_error('CLEARED', '2026-11-21', '2026-11-20'), 'future') !== false);
 check('Status date: no earliest limit (a very old date is fine)', bp_status_date_error('BOUNCED', '2020-01-01', '2026-11-20') === null);
-check('Status date: invalid date rejected', bp_status_date_error('FOR_DEPOSIT', '2026-02-30', '2026-11-20') !== null);
+check('Status date: invalid date rejected', bp_status_date_error('CLEARED', '2026-02-30', '2026-11-20') !== null);
+check('Status date: For Deposit date is required', bp_status_date_error('FOR_DEPOSIT', '', '2026-11-20') === 'For deposit date is required.');
+check('Status date: For Deposit date not in the future', bp_status_date_error('FOR_DEPOSIT', '2026-11-21', '2026-11-20') !== null);
+check('For Deposit label', bp_cheque_statuses()['FOR_DEPOSIT'] === 'For Deposit');
 check('Status date: same day as payment and today are both fine', bp_status_date_error('CLEARED', '2026-11-01', '2026-11-20') === null
       && bp_status_date_error('CLEARED', '2026-11-20', '2026-11-20') === null);
 check('Status date: Hold needs no date', bp_status_date_error('HOLD', '', '2026-11-20') === null);
+
+/* ---------------- Sales Return: order 52,400, return 1,200, paid 51,200 -> balance 0 ---------------- */
+$lr = fresh_db();
+add_shop($lr, 'S9', 'RYU Return Shop', array('SAL-R1' => array('2026-11-01', 52400)));
+$r = bp_validate_payment($lr, array('cuscde' => 'S9', 'pay_date' => '2026-11-05', 'amount' => '1,200', 'method' => 'RETURN', 'remarks' => 'Damaged items'), '2026-11-19');
+check('Sales Return: valid with no DR / reference number', !$r['errors'], json_encode($r['errors']));
+check('Sales Return: saved as method RETURN, status RECEIVED', $r['value']['method'] === 'RETURN' && $r['value']['status'] === 'RECEIVED');
+$ret_id = bp_save_payment($lr, $r['value'], 'TESTER', '2026-11-19', null, array('SAL-R1'), $ret_links);
+check('Sales Return never marks a sales record paid, even if one is sent', !$ret_links['ticked'] && dr($lr, 'SAL-R1')['paydate'] === null, json_encode($ret_links));
+$s = summary($lr, 'S9');
+check('After return: sales 52,400, returns 1,200, collected 0, outstanding 51,200, Unpaid',
+      $s['sales'] == 52400 && $s['sales_returns'] == 1200 && $s['sales_returns_count'] === 1 && $s['collected'] == 0
+      && $s['outstanding'] == 51200 && $s['status'] === 'Unpaid', json_encode($s));
+check('A sales return is not a collection date', $s['last_collection'] === '');
+pay($lr, 'S9', array('pay_date' => '2026-11-10', 'amount' => '51,200', 'method' => 'CASH'));
+$s = summary($lr, 'S9');
+check('After paying 51,200: outstanding 0, Paid, collected 51,200 (returns kept apart)',
+      $s['outstanding'] == 0 && $s['status'] === 'Paid' && $s['collected'] == 51200 && $s['sales_returns'] == 1200 && $s['credit'] == 0, json_encode($s));
+$list = bp_fetch_customers($lr, 'S9', 'All', 'outstanding', 1, 'first_p');
+$row = $list['rows'][0];
+check('Shop list: same numbers (returns 1,200, collected 51,200, outstanding 0, Paid)',
+      $row['sales_returns'] == 1200 && $row['collected'] == 51200 && $row['outstanding'] == 0 && $row['status'] === 'Paid', json_encode($row));
+check('Shop list: last paid ignores the return date', $row['last_paid'] === '2026-11-10');
+$t = bp_fetch_totals($lr);
+check('Totals: sales returns summed', $t['sales_returns'] == 1200, json_encode($t));
+$pg = bp_payment_page(bp_customer_payments($lr, 'S9'), 'Sales Returns', '', 1, 'first_p');
+check('Payments tab: return listed under Sales Returns, not Collected',
+      $pg['counts']['Sales Returns'] === 1 && $pg['counts']['Collected'] === 1 && count($pg['rows']) === 1 && $pg['rows'][0]['method'] === 'RETURN', json_encode($pg['counts']));
+$lr2 = fresh_db();
+add_shop($lr2, 'S8', 'RYU Only Return', array());
+pay($lr2, 'S8', array('pay_date' => '2026-11-05', 'amount' => '300', 'method' => 'RETURN'));
+check('Shop list: a shop with only a return is still listed', bp_fetch_customers($lr2, 'S8', 'All', 'outstanding', 1, 'first_p')['totalrec'] === 1);
+check('Buyer Billing rows without a method column are unaffected', bp_summarize(array(array('trntot' => 100)),
+      array(array('amount' => 40, 'status' => 'RECEIVED', 'pay_date' => '2026-11-01')))['outstanding'] == 60);
 
 $cash_row = null;
 foreach (bp_customer_payments($link, 'S1') as $c) {
@@ -320,7 +360,7 @@ check('Form: For Deposit with a late-encoded date is valid and kept', !$r['error
 $lf = fresh_db();
 $fid = pay($lf, 'S1', array('status' => 'CLEARED', 'status_date' => '2026-11-17') + $chq_base);
 $fp = bp_fetch_payment($lf, $fid);
-check('Form: new cleared cheque saved with the picked cleared date', $fp['cleared_date'] === '2026-11-17' && $fp['deposited_date'] === '2026-11-17', json_encode($fp));
+check('Form: new cleared cheque saved with the picked cleared date', $fp['cleared_date'] === '2026-11-17' && $fp['for_deposit_date'] === '2026-11-17', json_encode($fp));
 pay($lf, 'S1', array('status' => 'CLEARED', 'status_date' => '2026-11-16') + $chq_base, '2026-11-19', $fp);
 check('Form: editing the cleared date updates it', bp_fetch_payment($lf, $fid)['cleared_date'] === '2026-11-16');
 check('Cash with no reference/remarks is fine', !$v($base));
@@ -429,7 +469,7 @@ $pays = array(   // newest first, as bp_buyer_payments() returns them
     $mk(1, '2026-11-01', 500, 'CASH', 'RECEIVED', null, null, null, 'paid at store'),
 );
 $pp = bp_payment_page($pays, 'All', '', 1, 'first_p');
-check('History counts: All 7 / Collected 4 / On hand 2 / Returned 1', $pp['counts'] === array('All' => 7, 'Collected' => 4, 'On hand' => 2, 'Returned' => 1), json_encode($pp['counts']));
+check('History counts: All 7 / Collected 4 / On hand 2 / Returned 1', $pp['counts'] === array('All' => 7, 'Collected' => 4, 'On hand' => 2, 'Returned' => 1, 'Sales Returns' => 0), json_encode($pp['counts']));
 check('History All: newest first, total 14,700', $pp['rows'][0]['recid'] === 7 && $pp['rows'][6]['recid'] === 1 && $pp['total_amount'] == 14700);
 $ids = function ($page) { return array_map(function ($p) { return $p['recid']; }, $page['rows']); };
 check('History Collected = received + cleared', $ids(bp_payment_page($pays, 'Collected', '', 1, 'first_p')) === array(5, 3, 2, 1));

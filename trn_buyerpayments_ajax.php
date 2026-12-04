@@ -66,7 +66,7 @@ function bpa_payment_out($p)
         'amount' => bp_money($p['amount']), 'method' => $p['method'], 'status' => $p['status'],
         'reference_no' => (string)$p['reference_no'], 'bank_name' => (string)$p['bank_name'], 'cheque_no' => (string)$p['cheque_no'],
         'cheque_date' => $p['cheque_date'] ? substr($p['cheque_date'], 0, 10) : '',
-        'deposited_date' => $p['deposited_date'] ? substr($p['deposited_date'], 0, 10) : '',
+        'for_deposit_date' => $p['for_deposit_date'] ? substr($p['for_deposit_date'], 0, 10) : '',
         'cleared_date' => $p['cleared_date'] ? substr($p['cleared_date'], 0, 10) : '',
         'returned_date' => $p['returned_date'] ? substr($p['returned_date'], 0, 10) : '',
         'remarks' => (string)$p['remarks'],
@@ -242,7 +242,7 @@ try {
         if (!isset($statuses[$status])) {
             bpa_fail('Unknown cheque status.');
         }
-        // Date Deposited / Cleared / Bounced / Closed Account: the date the user picked (may be earlier than today if encoded late)
+        // For Deposit / Cleared / Bounced / Closed Account: the date the user picked (may be earlier than today if encoded late)
         $date = bpa_post('status_date');
         $err = bp_status_date_error($status, $date, $today);
         if ($err !== null) {

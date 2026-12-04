@@ -8,6 +8,8 @@
  *  - Collected      = RECEIVED (cash/GCash/bank) + CLEARED cheques
  *  - Cheques on hand = HOLD + FOR_DEPOSIT  (not collected yet)
  *  - Returned       = BOUNCED + CLOSED_ACCOUNT (never reduce what is owed)
+ *  - Sales returns  = method RETURN (status RECEIVED): lower what is owed, but are not counted as collected
+ *  - Outstanding    = sales - sales returns - collected
  *
  * Paid records: staff tick the sales records a payment pays in the Add/Edit Payment form. Each tick is a row in
  * shop_paid_mark (one row per docnum, status PAID / UNPAID / VOID, payment_recid = the payment that ticked it).
@@ -29,12 +31,15 @@ define('BP_MAX_AMOUNT', 999999999.99);
 
 function bp_methods()
 {
-    return array('CASH' => 'Cash', 'GCASH' => 'GCash', 'CHEQUE' => 'Cheque', 'BANK' => 'Bank Transfer/Deposit');
+    return array('CASH' => 'Cash', 'GCASH' => 'GCash', 'CHEQUE' => 'Cheque', 'BANK' => 'Bank Transfer/Deposit', 'RETURN' => 'Sales Return');
 }
+
+// Sales Return: saved like a payment (status RECEIVED) so it lowers what is owed, but it is not money collected
+function bp_is_sales_return($p) { return isset($p['method']) && $p['method'] === 'RETURN'; }
 
 function bp_cheque_statuses()
 {
-    return array('HOLD' => 'Hold', 'FOR_DEPOSIT' => 'Date Deposited', 'CLEARED' => 'Cleared', 'BOUNCED' => 'Bounced', 'CLOSED_ACCOUNT' => 'Closed Account');
+    return array('HOLD' => 'Hold', 'FOR_DEPOSIT' => 'For Deposit', 'CLEARED' => 'Cleared', 'BOUNCED' => 'Bounced', 'CLOSED_ACCOUNT' => 'Closed Account');
 }
 
 function bp_is_collected($status) { return $status === 'RECEIVED' || $status === 'CLEARED'; }
@@ -362,14 +367,18 @@ function bp_status_label($sales, $collected)
  */
 function bp_summarize($sales, $payments)
 {
-    $s = array('sales' => 0.0, 'paid_outside' => 0.0, 'payments_collected' => 0.0, 'on_hand' => 0.0, 'returned' => 0.0,
-               'dr_count' => count($sales), 'collected_count' => 0, 'on_hand_count' => 0, 'returned_count' => 0, 'last_collection' => '');
+    $s = array('sales' => 0.0, 'paid_outside' => 0.0, 'payments_collected' => 0.0, 'on_hand' => 0.0, 'returned' => 0.0, 'sales_returns' => 0.0,
+               'dr_count' => count($sales), 'collected_count' => 0, 'on_hand_count' => 0, 'returned_count' => 0, 'sales_returns_count' => 0,
+               'last_collection' => '');
     foreach ($sales as $d) {
         $s['sales'] += (float)$d['trntot'];
     }
     foreach ($payments as $p) {
         $amt = (float)$p['amount'];
-        if (bp_is_collected($p['status'])) {
+        if (bp_is_sales_return($p)) {
+            $s['sales_returns'] += $amt;
+            $s['sales_returns_count']++;
+        } elseif (bp_is_collected($p['status'])) {
             $s['payments_collected'] += $amt;
             $s['collected_count']++;
             $d = bp_effective_date($p);
@@ -384,14 +393,14 @@ function bp_summarize($sales, $payments)
             $s['returned_count']++;
         }
     }
-    foreach (array('sales', 'paid_outside', 'payments_collected', 'on_hand', 'returned') as $k) {
+    foreach (array('sales', 'paid_outside', 'payments_collected', 'on_hand', 'returned', 'sales_returns') as $k) {
         $s[$k] = bp_money($s[$k]);
     }
     $s['collected'] = $s['payments_collected'];
-    $s['outstanding'] = bp_money($s['sales'] - $s['collected']);
+    $s['outstanding'] = bp_money($s['sales'] - $s['sales_returns'] - $s['collected']);
     $s['net'] = bp_money($s['outstanding'] - $s['on_hand']);
     $s['credit'] = $s['outstanding'] < -BP_EPS ? -$s['outstanding'] : 0.0;
-    $s['status'] = bp_status_label($s['sales'], $s['collected']);
+    $s['status'] = bp_status_label($s['sales'] - $s['sales_returns'], $s['collected']);
     return $s;
 }
 
@@ -406,7 +415,8 @@ function bp_customer_list_sql()
                    COALESCE(s.sales, 0) AS sales, COALESCE(s.dr_count, 0) AS dr_count,
                    COALESCE(p.collected, 0) AS collected,
                    COALESCE(p.on_hand, 0) AS on_hand, COALESCE(p.returned, 0) AS returned,
-                   COALESCE(s.sales, 0) - COALESCE(p.collected, 0) AS outstanding,
+                   COALESCE(p.sales_returns, 0) AS sales_returns,
+                   COALESCE(s.sales, 0) - COALESCE(p.sales_returns, 0) - COALESCE(p.collected, 0) AS outstanding,
                    p.last_paid
             FROM customerfile c
             LEFT JOIN (SELECT cuscde, SUM(COALESCE(trntot, 0)) AS sales, COUNT(*) AS dr_count
@@ -414,14 +424,16 @@ function bp_customer_list_sql()
                        WHERE trncde = 'SAL' AND cuscde IN (SELECT cuscde FROM customerfile WHERE cusdsc LIKE $like)
                        GROUP BY cuscde) s ON s.cuscde = c.cuscde
             LEFT JOIN (SELECT cuscde,
-                              SUM(CASE WHEN status IN ('RECEIVED','CLEARED') THEN amount ELSE 0 END) AS collected,
+                              SUM(CASE WHEN status IN ('RECEIVED','CLEARED') AND method <> 'RETURN' THEN amount ELSE 0 END) AS collected,
+                              SUM(CASE WHEN status = 'RECEIVED' AND method = 'RETURN' THEN amount ELSE 0 END) AS sales_returns,
                               SUM(CASE WHEN status IN ('HOLD','FOR_DEPOSIT') THEN amount ELSE 0 END) AS on_hand,
                               SUM(CASE WHEN status IN ('BOUNCED','CLOSED_ACCOUNT') THEN amount ELSE 0 END) AS returned,
-                              MAX(CASE WHEN status IN ('RECEIVED','CLEARED') THEN pay_date END) AS last_paid
+                              MAX(CASE WHEN status IN ('RECEIVED','CLEARED') AND method <> 'RETURN' THEN pay_date END) AS last_paid
                        FROM customer_payment GROUP BY cuscde) p ON p.cuscde = c.cuscde
             WHERE c.cusdsc LIKE $like
               AND (ABS(COALESCE(s.sales, 0)) > " . BP_EPS . "
                    OR COALESCE(p.collected, 0) > " . BP_EPS . "
+                   OR COALESCE(p.sales_returns, 0) > " . BP_EPS . "
                    OR COALESCE(p.on_hand, 0) > " . BP_EPS . "
                    OR COALESCE(p.returned, 0) > " . BP_EPS . ")";
 }
@@ -470,6 +482,7 @@ function bp_fetch_customers($link, $search, $status, $sort, $pageno, $page_actio
             'collected' => bp_money($r['collected']),
             'on_hand' => bp_money($r['on_hand']),
             'returned' => bp_money($r['returned']),
+            'sales_returns' => bp_money($r['sales_returns']),
             'outstanding' => bp_money($r['outstanding']),
             'dr_count' => (int)$r['dr_count'],
             'last_paid' => $r['last_paid'] ? substr($r['last_paid'], 0, 10) : '',
@@ -488,6 +501,7 @@ function bp_fetch_totals($link)
                    COALESCE(SUM(x.collected), 0) AS collected,
                    COALESCE(SUM(x.on_hand), 0) AS on_hand,
                    COALESCE(SUM(x.returned), 0) AS returned,
+                   COALESCE(SUM(x.sales_returns), 0) AS sales_returns,
                    COALESCE(SUM(CASE WHEN x.outstanding > 0 THEN x.outstanding ELSE 0 END), 0) AS outstanding,
                    COALESCE(SUM(CASE WHEN x.outstanding - x.on_hand > 0 THEN x.outstanding - x.on_hand ELSE 0 END), 0) AS net,
                    COALESCE(SUM(CASE WHEN $st = 'Paid' THEN 1 ELSE 0 END), 0) AS paid,
@@ -571,17 +585,21 @@ function bp_dr_page($rows, $filter, $q, $pageno, $page_action, $limit = BP_PAGE_
 
 /**
  * One page of a buyer's payments for the History tab (pure, no DB).
- * $payments: newest first (bp_customer_payments). $filter: All | Collected | On hand | Returned.
+ * $payments: newest first (bp_customer_payments). $filter: All | Collected | On hand | Returned | Sales Returns.
  * $q: part of the reference no., bank, cheque no. or remarks.
  */
 function bp_payment_page($payments, $filter, $q, $pageno, $page_action, $limit = 10)
 {
-    $group = function ($status) {
+    $group = function ($p) {
+        if (bp_is_sales_return($p)) {
+            return 'Sales Returns';
+        }
+        $status = $p['status'];
         return bp_is_collected($status) ? 'Collected' : (bp_is_on_hand($status) ? 'On hand' : (bp_is_returned($status) ? 'Returned' : ''));
     };
-    $counts = array('All' => count($payments), 'Collected' => 0, 'On hand' => 0, 'Returned' => 0);
+    $counts = array('All' => count($payments), 'Collected' => 0, 'On hand' => 0, 'Returned' => 0, 'Sales Returns' => 0);
     foreach ($payments as $p) {
-        $g = $group($p['status']);
+        $g = $group($p);
         if ($g !== '') {
             $counts[$g]++;
         }
@@ -593,7 +611,7 @@ function bp_payment_page($payments, $filter, $q, $pageno, $page_action, $limit =
     $list = array();
     $total_amount = 0.0;
     foreach ($payments as $p) {
-        if ($filter !== 'All' && $group($p['status']) !== $filter) {
+        if ($filter !== 'All' && $group($p) !== $filter) {
             continue;
         }
         if ($q !== '') {
@@ -894,10 +912,10 @@ function bp_possible_duplicate($link, $v, $exclude_recid)
     return $stmt->fetchColumn() !== false;
 }
 
-// label of the date a cheque status needs (Date Deposited / Cleared / Bounced / Closed Account); '' for Hold
+// label of the date a cheque status needs (For Deposit / Cleared / Bounced / Closed Account); '' for Hold
 function bp_status_date_label($status)
 {
-    $labels = array('FOR_DEPOSIT' => 'Date deposited', 'CLEARED' => 'Date cleared', 'BOUNCED' => 'Date returned', 'CLOSED_ACCOUNT' => 'Date returned');
+    $labels = array('FOR_DEPOSIT' => 'For deposit date', 'CLEARED' => 'Date cleared', 'BOUNCED' => 'Date returned', 'CLOSED_ACCOUNT' => 'Date returned');
     return isset($labels[$status]) ? $labels[$status] : '';
 }
 
@@ -922,20 +940,20 @@ function bp_status_date_error($status, $date, $today)
 
 /**
  * Dates that follow a cheque status. $date = the date the user picked for that status
- * (deposit / cleared / returned); null keeps the saved one, or today.
+ * (for deposit / cleared / returned); null keeps the saved one, or today. Hold carries no date.
  */
 function bp_status_dates($status, $existing, $today, $date = null)
 {
-    $dep = $existing && !empty($existing['deposited_date']) ? substr($existing['deposited_date'], 0, 10) : null;
-    $out = array('deposited_date' => null, 'cleared_date' => null, 'returned_date' => null);
+    $dep = $existing && !empty($existing['for_deposit_date']) ? substr($existing['for_deposit_date'], 0, 10) : null;
+    $out = array('for_deposit_date' => null, 'cleared_date' => null, 'returned_date' => null);
     if ($status === 'FOR_DEPOSIT') {
-        $out['deposited_date'] = $date ? $date : ($dep ? $dep : $today);
+        $out['for_deposit_date'] = $date ? $date : ($dep ? $dep : $today);
     } elseif ($status === 'CLEARED' || bp_is_returned($status)) {
         $col = $status === 'CLEARED' ? 'cleared_date' : 'returned_date';
         $kept = $existing && $existing['status'] === $status && !empty($existing[$col]) ? substr($existing[$col], 0, 10) : null;
         $out[$col] = $date ? $date : ($kept ? $kept : $today);
-        // a cheque is deposited on or before it clears / bounces
-        $out['deposited_date'] = $dep && $dep <= $out[$col] ? $dep : $out[$col];
+        // cleared = deposited: a cheque goes for deposit on or before it clears / bounces
+        $out['for_deposit_date'] = $dep && $dep <= $out[$col] ? $dep : $out[$col];
     }
     return $out;
 }
@@ -968,6 +986,9 @@ function bp_save_payment($link, $v, $usercode, $today, $existing = null, $docnum
             $recid = (int)$link->lastInsertId();
         }
         $cuscde = $existing ? $existing['cuscde'] : $v['cuscde'];
+        if (bp_is_sales_return($v)) {
+            $docnums = array();     // a sales return never marks records paid
+        }
         $links = bp_link_records($link, $cuscde, $recid, $v['pay_date'], $docnums, $usercode, date('Y-m-d H:i:s'));
         $link->commit();
         return $recid;
@@ -979,7 +1000,7 @@ function bp_save_payment($link, $v, $usercode, $today, $existing = null, $docnum
     }
 }
 
-// $date = the deposit / cleared / returned date the user picked (null = keep saved one or today)
+// $date = the for deposit / cleared / returned date the user picked (null = keep saved one or today)
 function bp_set_cheque_status($link, $payment, $status, $usercode, $today, $date = null)
 {
     $link->beginTransaction();

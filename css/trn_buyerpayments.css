@@ -59,6 +59,7 @@
 .bp_badge.s-Paid,.bp_badge.s-CLEARED,.bp_badge.s-paid{color:var(--bp-paid);background:var(--bp-paid-soft);border-color:#bfe5cf}
 .bp_badge.s-Partial,.bp_badge.s-HOLD,.bp_badge.s-partial{color:var(--bp-partial);background:var(--bp-partial-soft);border-color:#f6d9a8}
 .bp_badge.s-Unpaid,.bp_badge.s-BOUNCED,.bp_badge.s-CLOSED_ACCOUNT,.bp_badge.s-unpaid{color:var(--bp-unpaid);background:var(--bp-unpaid-soft);border-color:#f5c2bd}
+.bp_badge.s-RETURN{color:var(--bp-onhand);background:#fff4e5;border-color:#f6d9a8}
 .bp_badge.s-FOR_DEPOSIT{color:var(--bp-deposit);background:var(--bp-deposit-soft);border-color:#c2d8f6}
 .bp_badge.s-RECEIVED,.bp_badge.s-no_amount{color:#3b4a5c;background:#eef1f5;border-color:#dde2e9}
 .bp_badge.s-credit{color:#5b3cc4;background:#f0ecfd;border-color:#d8cdf8}
@@ -99,7 +100,8 @@
 #bp_modal .form-control,#bp_modal .form-select{min-height:42px;font-size:16px}
 #bp_modal .req{color:#dc3545}
 #bp_modal [data-for]{display:none}
-#bp_modal.m-CASH [data-for~="CASH"],#bp_modal.m-GCASH [data-for~="GCASH"],#bp_modal.m-CHEQUE [data-for~="CHEQUE"],#bp_modal.m-BANK [data-for~="BANK"]{display:block}
+#bp_modal.m-CASH [data-for~="CASH"],#bp_modal.m-GCASH [data-for~="GCASH"],#bp_modal.m-CHEQUE [data-for~="CHEQUE"],#bp_modal.m-BANK [data-for~="BANK"],#bp_modal.m-RETURN [data-for~="RETURN"]{display:block}
+#bp_modal.m-RETURN #bp_preview{display:none}
 #bp_modal .ferr{display:none;color:#b42318;font-size:12.5px;margin-top:3px}
 #bp_modal .has-err .form-control,#bp_modal .has-err .form-select{border-color:#b42318}
 #bp_modal .has-err .ferr{display:block}

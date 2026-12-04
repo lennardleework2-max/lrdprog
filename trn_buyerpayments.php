@@ -182,6 +182,7 @@ require "includes/main_header.php";
             </div>
             <div class="modal-footer">
                 <?php if ($add_crud == 1): ?>
+                <button type="button" class="btn btn-outline-warning fw-bold" id="bp_b_ret"><i class="bi bi-arrow-return-left"></i> Add Sales Return</button>
                 <button type="button" class="btn btn-success fw-bold" id="bp_b_add"><i class="fas fa-plus"></i> Add Payment</button>
                 <?php endif; ?>
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
@@ -232,11 +233,12 @@ require "includes/main_header.php";
                         <select class="form-select" name="method" id="bp_f_method">
                             <option value="CASH">Cash</option><option value="GCASH">GCash</option>
                             <option value="CHEQUE">Cheque</option><option value="BANK">Bank Transfer / Deposit</option>
+                            <option value="RETURN">Sales Return</option>
                         </select>
                         <div class="ferr"></div>
                     </div>
                     <div class="col-6" data-field="pay_date">
-                        <label class="form-label" for="bp_f_date">Payment Date <span class="req">*</span></label>
+                        <label class="form-label" for="bp_f_date"><span id="bp_f_date_lbl">Payment Date</span> <span class="req">*</span></label>
                         <input type="date" class="form-control" name="pay_date" id="bp_f_date" max="<?php echo date('Y-m-d'); ?>">
                         <div class="ferr"></div>
                     </div>
@@ -245,7 +247,7 @@ require "includes/main_header.php";
                         <input type="text" inputmode="decimal" class="form-control amount_input" name="amount" id="bp_f_amount" placeholder="0.00">
                         <div class="ferr"></div>
                     </div>
-                    <div class="col-12" data-field="reference_no" data-for="CASH GCASH BANK">
+                    <div class="col-12" data-field="reference_no" data-for="CASH GCASH BANK RETURN">
                         <label class="form-label" for="bp_f_ref"><span id="bp_f_ref_lbl">Reference No.</span> <span class="req" id="bp_f_ref_req">*</span></label>
                         <input type="text" class="form-control" name="reference_no" id="bp_f_ref" maxlength="50">
                         <div class="ferr"></div>
@@ -269,12 +271,12 @@ require "includes/main_header.php";
                     <div class="col-6" data-field="status" data-for="CHEQUE">
                         <label class="form-label" for="bp_f_status">Cheque Status <span class="req">*</span></label>
                         <select class="form-select" name="status" id="bp_f_status">
-                            <option value="HOLD">Hold</option><option value="FOR_DEPOSIT">Date Deposited</option><option value="CLEARED">Cleared</option>
+                            <option value="HOLD">Hold</option><option value="FOR_DEPOSIT">For Deposit</option><option value="CLEARED">Cleared</option>
                             <option value="BOUNCED">Bounced</option><option value="CLOSED_ACCOUNT">Closed Account</option>
                         </select>
                         <div class="ferr"></div>
                     </div>
-                    <!-- deposit / cleared / returned date: shown for every cheque status except Hold -->
+                    <!-- for deposit / cleared / returned date: shown for every cheque status except Hold -->
                     <div class="col-6 bp_off" data-field="status_date" data-for="CHEQUE" id="bp_f_sd_wrap">
                         <label class="form-label" for="bp_f_sdate"><span id="bp_f_sd_lbl">Date</span> <span class="req">*</span></label>
                         <input type="date" class="form-control" name="status_date" id="bp_f_sdate" max="<?php echo date('Y-m-d'); ?>">
@@ -289,6 +291,7 @@ require "includes/main_header.php";
                         <div class="text-danger fw-bold mt-2" id="bp_f_msg"></div>
                     </div>
                     <div class="col-lg-7">
+                        <div class="bp_empty" data-for="RETURN"><i class="bi bi-arrow-return-left"></i> A sales return lowers what the shop owes. It does not mark any sales record paid.</div>
                         <div class="bp_preview" id="bp_preview">
                             <div class="bp_empty" id="bp_pv_empty"><i class="bi bi-shop"></i> Choose a shop to see its sales records.</div>
                             <div id="bp_pv_body" style="display:none">
@@ -341,16 +344,16 @@ var BP_PERM = { add: <?php echo (int)$add_crud; ?>, edit: <?php echo (int)$edit_
 
 $(function () {
     var URL = 'trn_buyerpayments_ajax.php';
-    var METHOD = { CASH: 'Cash', GCASH: 'GCash', CHEQUE: 'Cheque', BANK: 'Bank Transfer/Deposit' };
-    var METHOD_ICON = { CASH: 'bi-cash-stack', GCASH: 'bi-phone', CHEQUE: 'bi-journal-text', BANK: 'bi-bank' };
-    var STATUS = { RECEIVED: 'Received', HOLD: 'Hold', FOR_DEPOSIT: 'Date Deposited', CLEARED: 'Cleared', BOUNCED: 'Bounced', CLOSED_ACCOUNT: 'Closed Account' };
+    var METHOD = { CASH: 'Cash', GCASH: 'GCash', CHEQUE: 'Cheque', BANK: 'Bank Transfer/Deposit', RETURN: 'Sales Return' };
+    var METHOD_ICON = { CASH: 'bi-cash-stack', GCASH: 'bi-phone', CHEQUE: 'bi-journal-text', BANK: 'bi-bank', RETURN: 'bi-arrow-return-left' };
+    var STATUS = { RECEIVED: 'Received', HOLD: 'Hold', FOR_DEPOSIT: 'For Deposit', CLEARED: 'Cleared', BOUNCED: 'Bounced', CLOSED_ACCOUNT: 'Closed Account' };
     var BADGE_ICON = { Paid: 'bi-check-circle-fill', Partial: 'bi-circle-half', Unpaid: 'bi-exclamation-circle-fill', RECEIVED: 'bi-check2',
-        CLEARED: 'bi-check2-circle', HOLD: 'bi-pause-circle', FOR_DEPOSIT: 'bi-box-arrow-in-down', BOUNCED: 'bi-x-octagon', CLOSED_ACCOUNT: 'bi-slash-circle',
+        CLEARED: 'bi-check2-circle', HOLD: 'bi-pause-circle', FOR_DEPOSIT: 'bi-box-arrow-in-down', BOUNCED: 'bi-x-octagon', CLOSED_ACCOUNT: 'bi-slash-circle', RETURN: 'bi-arrow-return-left',
         paid: 'bi-check-circle-fill', partial: 'bi-circle-half', unpaid: 'bi-exclamation-circle', no_amount: 'bi-dash-circle' };
     var DR_LABEL = { paid: 'Paid', partial: 'Partly covered', unpaid: 'Unpaid', no_amount: 'No amount' };
     // cheque statuses that need a date (picked by the user: they may encode it late)
-    var SD_FIELD = { FOR_DEPOSIT: 'Date Deposited', CLEARED: 'Date Cleared', BOUNCED: 'Date Returned', CLOSED_ACCOUNT: 'Date Returned' };
-    function chqDates(p) { return { FOR_DEPOSIT: p.deposited_date, CLEARED: p.cleared_date, BOUNCED: p.returned_date, CLOSED_ACCOUNT: p.returned_date }; }
+    var SD_FIELD = { FOR_DEPOSIT: 'For Deposit Date', CLEARED: 'Date Cleared', BOUNCED: 'Date Returned', CLOSED_ACCOUNT: 'Date Returned' };
+    function chqDates(p) { return { FOR_DEPOSIT: p.for_deposit_date, CLEARED: p.cleared_date, BOUNCED: p.returned_date, CLOSED_ACCOUNT: p.returned_date }; }
     var state = { search: '', status: 'All', sort: 'outstanding', current: null, pickedShop: null, dr: { filter: 'auto', q: '', ticked: {} }, py: { filter: 'All', q: '' } };
 
     function esc(s) {
@@ -400,11 +403,11 @@ $(function () {
                 '<div class="body"><div class="v amt">' + peso(v) + '</div><div class="s">' + sub + '</div></div></div>';
         };
         $('#bp_kpis').html(
-            k('k-sales', 'fa-receipt', 'Total Sales', t.sales, t.shops + ' RYU shop' + (t.shops === 1 ? '' : 's')) +
+            k('k-sales', 'fa-receipt', 'Total Sales', t.sales, t.shops + ' RYU shop' + (t.shops === 1 ? '' : 's') + (t.sales_returns > 0 ? ' · Less returns ' + peso(t.sales_returns) : '')) +
             k('k-col', 'fa-check-circle', 'Collected', t.collected, 'Cash, GCash, bank, cleared cheques') +
-            k('k-hand', 'fa-hourglass-half', 'Cheques on Hand', t.on_hand, 'Hold / Date Deposited, not yet collected') +
+            k('k-hand', 'fa-hourglass-half', 'Cheques on Hand', t.on_hand, 'Hold / For Deposit, not yet collected') +
             k('k-ret', 'fa-undo', 'Returned Cheques', t.returned, 'Bounced / Closed Account, still owed') +
-            // Outstanding: two equal amounts, holding cheques (Hold / Date Deposited) as unpaid on top, as paid below
+            // Outstanding: two equal amounts, holding cheques (Hold / For Deposit) as unpaid on top, as paid below
             '<div class="bp_kpi k-out"><div class="k"><i class="fas fa-exclamation-circle" aria-hidden="true"></i>Outstanding</div>' +
                 '<div class="body">' +
                     '<div class="v amt">' + peso(t.outstanding) + '</div><div class="s">Includes: holding cheques (as unpaid)</div>' +
@@ -470,7 +473,7 @@ $(function () {
                pageno: $('#bp_py_pageno').val() || 1, page_action: pageAction }).done(function (r) {
             if (!r.status || seq !== state.pySeq) return;
             state.py.filter = r.filter;
-            $('#bp_py_seg').html(['All', 'Collected', 'On hand', 'Returned'].map(function (f) {
+            $('#bp_py_seg').html(['All', 'Collected', 'On hand', 'Returned', 'Sales Returns'].map(function (f) {
                 return '<button type="button" data-pyf="' + f + '" aria-pressed="' + (r.filter === f) + '">' + f + '<span class="cnt">' + r.counts[f] + '</span></button>';
             }).join(''));
             $('#bp_b_pays').html(r.rows.length ? r.rows.map(payRow).join('') :
@@ -484,8 +487,10 @@ $(function () {
     function payRow(p) {
         var isChq = p.method === 'CHEQUE', st = p.status;
         var amtCls = (st === 'HOLD' || st === 'FOR_DEPOSIT') ? 'amt-hand' : (st === 'BOUNCED' || st === 'CLOSED_ACCOUNT') ? 'amt-ret' : '';
-        var detail = isChq ? esc(p.bank_name) + ' · Chq #' + esc(p.cheque_no) + ' · dated ' + mdy(p.cheque_date) : (p.reference_no ? 'Ref ' + esc(p.reference_no) : '—');
-        var status = badge(st, STATUS[st]);
+        var isRet = p.method === 'RETURN';
+        var detail = isChq ? esc(p.bank_name) + ' · Chq #' + esc(p.cheque_no) + ' · dated ' + mdy(p.cheque_date)
+                   : (p.reference_no ? (isRet ? 'DR / Order ' : 'Ref ') + esc(p.reference_no) : '—');
+        var status = isRet ? badge('RETURN', 'Sales Return') : badge(st, STATUS[st]);
         if (isChq && BP_PERM.edit) {
             status = '<label class="visually-hidden" for="bp_cs_' + p.recid + '">Cheque status</label><select class="form-select form-select-sm" id="bp_cs_' + p.recid + '" data-chq="' + p.recid + '" data-was="' + esc(st) + '"' +
                 ' data-dates="' + esc(JSON.stringify(chqDates(p))) + '">' +
@@ -600,6 +605,7 @@ $(function () {
         };
         $('#bp_b_tiles').html(
             tile('Total Sales', s.sales) +
+            tile('Sales Returns (' + s.sales_returns_count + ')', s.sales_returns, '', 'Less from sales') +
             tile('Collected', s.collected, 'amt-col') +
             tile('Outstanding', Math.max(0, s.outstanding), s.outstanding > 0 ? 'amt-due' : '') +
             tile('Cheques on Hand (' + s.on_hand_count + ')', s.on_hand, 'amt-hand') +
@@ -610,7 +616,7 @@ $(function () {
         $('#bp_b_paycount').text(r.payment_count);     // the Payments tab itself is loaded page by page by loadPays()
     }
 
-    // cheque status change: Hold saves at once; Date Deposited / Cleared / Bounced / Closed Account ask for the date first
+    // cheque status change: Hold saves at once; For Deposit / Cleared / Bounced / Closed Account ask for the date first
     var dlg = { sel: null };
     function setStatus(sel, to, date, onFail) {
         return post({ event_action: 'set_status', recid: sel.data('chq'), status: to, status_date: date || '' }).done(function (r) {
@@ -666,6 +672,7 @@ $(function () {
         }).fail(netFail);
     });
     $('#bp_b_add').on('click', function () { state.backToShop = true; var id = state.current; bmodal.hide(); openPayment(id, 0); });
+    $('#bp_b_ret').on('click', function () { state.backToShop = true; var id = state.current; bmodal.hide(); openPayment(id, 0, 'RETURN'); });
 
     // payment form opened from the shop pop-up: return to it (refreshed) when the form closes
     modalEl.addEventListener('hidden.bs.modal', function () {
@@ -682,9 +689,13 @@ $(function () {
     /* ------------------------------------------------ payment form */
     var form = document.getElementById('bp_form');
     function setMethod(m) {
-        $(modalEl).removeClass('m-CASH m-GCASH m-CHEQUE m-BANK').addClass('m-' + m);
-        $('#bp_f_ref_lbl').text(m === 'GCASH' ? 'GCash Reference No.' : m === 'BANK' ? 'Bank Reference / Deposit Slip No.' : 'Official Receipt / Reference No.');
-        $('#bp_f_ref_req').toggle(m !== 'CASH');
+        $(modalEl).removeClass('m-CASH m-GCASH m-CHEQUE m-BANK m-RETURN').addClass('m-' + m);
+        $('#bp_f_ref_lbl').text(m === 'GCASH' ? 'GCash Reference No.' : m === 'BANK' ? 'Bank Reference / Deposit Slip No.'
+                              : m === 'RETURN' ? 'DR / Order No. (optional)' : 'Official Receipt / Reference No.');
+        $('#bp_f_ref_req').toggle(m === 'GCASH' || m === 'BANK');
+        $('#bp_f_date_lbl').text(m === 'RETURN' ? 'Return Date' : 'Payment Date');
+        var edit = Number($('#bp_f_recid').val()) > 0;
+        $('#bp_m_title').text((edit ? 'Edit ' : 'Add ') + (m === 'RETURN' ? 'Sales Return' : 'Payment'));
     }
     // cheque status date: hidden for Hold; label follows the status; keeps the saved date when editing, else today
     var formDates = {};
@@ -728,7 +739,7 @@ $(function () {
     }
 
     window.openPayment = openPayment;
-    function openPayment(shopId, recid) {
+    function openPayment(shopId, recid, method) {
         if (recid && !BP_PERM.edit) return;
         if (!recid && !BP_PERM.add) return;
         modal.show(function () {
@@ -737,12 +748,11 @@ $(function () {
             $('#bp_f_recid').val(recid || 0);
             $('#bp_f_date').val(today());
             $('#bp_f_chqdate').val(today());
-            $('#bp_f_method').val('CASH');
-            setMethod('CASH');
+            $('#bp_f_method').val(method || 'CASH');
+            setMethod(method || 'CASH');
             formDates = {};
             syncStatusDate();
             $('#bp_f_shop').prop('disabled', !!recid);
-            $('#bp_m_title').text(recid ? 'Edit Payment' : 'Add Payment');
             state.pickedShop = null;
             if (recid) {
                 post({ event_action: 'get_payment', recid: recid }).done(function (r) {
@@ -885,7 +895,9 @@ $(function () {
     form.addEventListener('submit', function (e) {
         e.preventDefault();
         if (!$('#bp_f_shop_id').val()) { showErrors({ shop: 'Select a RYU shop from the list.' }); return; }
-        if (!state.pv || !confirmTicks()) return;
+        if (!state.pv) return;
+        if ($('#bp_f_method').val() === 'RETURN') state.pv.ticked = {};     // a sales return never marks records paid
+        if (!confirmTicks()) return;
         save(false);
     });
     // confirm box when the save will mark records paid or set records back to unpaid
@@ -913,7 +925,8 @@ $(function () {
             if (!r.status) { if (r.errors) showErrors(r.errors); $('#bp_f_msg').text(r.msg); return; }
             var p = r.payment, edited = Number($('#bp_f_recid').val()) > 0;
             modal.hide();
-            toast((edited ? 'Payment updated: ' : 'Payment saved: ') + peso(p.amount) + ' ' + METHOD[p.method] + (p.method === 'CHEQUE' ? ' (' + STATUS[p.status] + ')' : '') + '.' +
+            var what = p.method === 'RETURN' ? 'Sales return' : 'Payment';
+            toast(what + (edited ? ' updated: ' : ' saved: ') + peso(p.amount) + (p.method === 'RETURN' ? '' : ' ' + METHOD[p.method]) + (p.method === 'CHEQUE' ? ' (' + STATUS[p.status] + ')' : '') + '.' +
                   (r.ticked ? ' ' + plural(r.ticked, 'record') + ' marked paid.' : '') + (r.unticked ? ' ' + plural(r.unticked, 'record') + ' set back to unpaid.' : ''));
             state.current = p.cuscde;
             bp_page('same');
