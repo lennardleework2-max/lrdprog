@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop Payments – Tick Records</title>
+<link rel="shortcut icon" href="../images/logo_only.png">
+<link rel="stylesheet" href="../bootstrap/css/bootstrap.min.css">
+<link rel="stylesheet" href="../css/all.min.css">
+<link rel="stylesheet" href="../bootstrap/icons/font/bootstrap-icons.css">
+<link rel="stylesheet" href="payments-mock.css">
+<style>
+    body{background:#f4f6f9}
+    .mk_wrap{max-width:1180px;margin:0 auto;padding:16px}
+    .mk_note{background:#fff8e1;border:1px solid #f3d98b;border-radius:8px;padding:10px 14px;font-size:13px;margin-bottom:14px}
+    .mk_step{font-weight:700;font-size:13px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;margin:22px 0 8px}
+    .mk_modal{background:#fff;border:1px solid #e3e6eb;border-radius:12px;box-shadow:0 10px 30px rgba(16,24,40,.12);overflow:hidden}
+    .mk_modal .mh{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid #eef0f3}
+    .mk_modal .mh h5{margin:0;font-weight:700}
+    .mk_modal .mb{padding:16px 18px}
+    .mk_modal .mf{padding:12px 18px;border-top:1px solid #eef0f3;display:flex;justify-content:flex-end;gap:8px}
+    .form-label{font-weight:600;font-size:13px;margin-bottom:3px}
+    .req{color:#dc3545}
+    .muted{color:#6b7280}
+    .seg{display:inline-flex;border:1px solid #d6dae1;border-radius:8px;overflow:hidden}
+    .seg button{border:0;background:#fff;padding:5px 12px;font-size:13px}
+    .seg button[aria-pressed=true]{background:#0d6efd;color:#fff}
+    .seg .cnt{margin-left:6px;font-size:11px;opacity:.8}
+    .tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+    .tools .search{flex:1;min-width:180px}
+    .selbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#eef4ff;border:1px solid #cfe0ff;border-radius:8px;padding:7px 10px;margin-bottom:8px;font-size:13px}
+    .selbar .sum{margin-left:auto;font-weight:600}
+    .selbar .btn{padding:2px 10px;font-size:12px}
+    table.rec{width:100%;font-size:13px;border-collapse:collapse}
+    table.rec th{background:#f7f8fa;font-weight:600;padding:7px 8px;border-bottom:1px solid #e5e7eb;white-space:nowrap}
+    table.rec td{padding:7px 8px;border-bottom:1px solid #f0f1f3;vertical-align:middle}
+    table.rec tr.ticked td{background:#eaf7ee}
+    table.rec .r{text-align:right}
+    table.rec .cb{width:34px;text-align:center}
+    table.rec tfoot td{font-weight:700;background:#fafafa}
+    .badge_s{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600}
+    .s-paid{background:#e3f6e8;color:#157a35}
+    .s-unpaid{background:#fde8e8;color:#b42318}
+    .s-void{background:#eceff3;color:#475467}
+    .s-will{background:#d7f0ff;color:#075985}
+    .pager{display:flex;gap:6px;align-items:center;margin-top:8px;font-size:13px}
+    .pager .btn{padding:2px 10px;font-size:12px}
+    .tabs{display:flex;gap:4px;border-bottom:1px solid #e5e7eb;margin:12px 0 10px}
+    .tabs span{padding:7px 14px;font-size:14px;color:#6b7280}
+    .tabs span.on{border:1px solid #e5e7eb;border-bottom-color:#fff;border-radius:8px 8px 0 0;color:#111;font-weight:600;margin-bottom:-1px;background:#fff}
+    .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+    .tile{border:1px solid #eef0f3;border-radius:8px;padding:8px 10px}
+    .tile .k{font-size:11px;color:#6b7280;text-transform:uppercase}
+    .tile .v{font-weight:700}
+    .callout{font-size:12px;color:#475467;background:#f7f8fa;border-radius:6px;padding:6px 10px;margin-top:8px}
+    .new{outline:2px dashed #f59e0b;outline-offset:3px;border-radius:8px;position:relative}
+    .new::after{content:"NEW";position:absolute;top:-10px;right:8px;background:#f59e0b;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px}
+    .confirm{max-width:440px;margin:0 auto}
+    @media (max-width:900px){.tiles{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="mock_bar"><b>MOCKUP</b><span>Shop Payments &middot; Tick records as paid</span></div>
+
+<div class="mk_wrap">
+    <div class="mk_note">
+        <b>What changes:</b> payments no longer pay the oldest records automatically. When adding or editing a payment, staff <b>tick the records this payment pays</b>.
+        Ticked records become <b>Paid</b> with Pay Date = the payment's date. Orange dashed boxes = new parts. The checkboxes and buttons below work (fake data).
+    </div>
+
+    <!-- ============ 1. ADD PAYMENT FORM ============ -->
+    <div class="mk_step">1 &middot; Add / Edit Payment form</div>
+    <div class="mk_modal">
+        <div class="mh"><h5>Add Payment</h5><button class="btn-close"></button></div>
+        <div class="mb">
+            <div class="row g-3">
+                <div class="col-lg-4">
+                    <div class="mb-2"><label class="form-label">Shop <span class="req">*</span></label>
+                        <input class="form-control" value="RYU Tiktok" disabled>
+                        <div class="small muted mt-1">S1 &middot; Outstanding <b class="text-danger">&#8369;27,350.00</b></div></div>
+                    <div class="row g-2">
+                        <div class="col-6"><label class="form-label">Payment Method <span class="req">*</span></label>
+                            <select class="form-select"><option>Cash</option><option>GCash</option><option>Cheque</option><option>Bank Transfer/Deposit</option></select></div>
+                        <div class="col-6"><label class="form-label">Payment Date <span class="req">*</span></label>
+                            <input type="date" class="form-control" id="mk_date" value="2026-11-28"></div>
+                        <div class="col-6"><label class="form-label">Amount (&#8369;) <span class="req">*</span></label>
+                            <input class="form-control" value="10,000.00"></div>
+                        <div class="col-6"><label class="form-label">Reference No.</label>
+                            <input class="form-control" placeholder="OR-00123"></div>
+                        <div class="col-12"><label class="form-label">Remarks <span class="muted fw-normal">(optional)</span></label>
+                            <textarea class="form-control" rows="2"></textarea></div>
+                    </div>
+                </div>
+
+                <div class="col-lg-8">
+                    <div class="new p-2">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <b>Sales records &mdash; tick the ones this payment pays</b>
+                            <span class="small muted">Unpaid owed <b class="text-danger">&#8369;27,350.00</b></span>
+                        </div>
+                        <div class="tools">
+                            <div class="seg" id="pv_seg"></div>
+                            <input type="search" class="form-control form-control-sm search" id="pv_q" placeholder="Search Order No., DocNum or Buyer">
+                        </div>
+                        <div class="selbar">
+                            <button class="btn btn-outline-primary" id="pv_all"><i class="bi bi-check2-all"></i> Select All</button>
+                            <button class="btn btn-outline-secondary" id="pv_none"><i class="bi bi-x-lg"></i> Deselect All</button>
+                            <span class="sum" id="pv_sum"></span>
+                        </div>
+                        <table class="rec">
+                            <thead><tr><th class="cb"><input type="checkbox" id="pv_head" title="Tick all on this page"></th><th>Sales record</th><th>Date</th><th class="r">Amount</th><th>Status</th></tr></thead>
+                            <tbody id="pv_rows"></tbody>
+                            <tfoot id="pv_foot"></tfoot>
+                        </table>
+                        <div class="pager"><button class="btn btn-outline-secondary" id="pv_prev">Previous</button><span id="pv_pg"></span><button class="btn btn-outline-secondary" id="pv_next">Next</button></div>
+                        <div class="callout"><i class="bi bi-info-circle"></i> Ticks stay when you change page or search. On <b>Save Payment</b>, ticked records become <b>Paid</b> with Pay Date = Payment Date.
+                            Records already paid by another payment show <b>Paid</b> with no checkbox. Editing this payment later shows its records already ticked; untick to set them back to Unpaid.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="mf">
+            <button class="btn btn-outline-secondary">Cancel</button>
+            <button class="btn btn-success fw-bold" id="pv_save"><i class="fas fa-check"></i> Save Payment</button>
+        </div>
+    </div>
+
+    <!-- ============ 2. CONFIRM ON SAVE ============ -->
+    <div class="mk_step">2 &middot; Confirm on Save (only when records are ticked)</div>
+    <div class="mk_modal confirm">
+        <div class="mb">
+            <div class="fw-bold mb-1"><i class="bi bi-question-circle text-primary"></i> Save payment and mark records paid?</div>
+            <div class="small" id="cf_text"></div>
+        </div>
+        <div class="mf"><button class="btn btn-outline-secondary btn-sm">Go back</button><button class="btn btn-success btn-sm fw-bold">Yes, save</button></div>
+    </div>
+
+    <!-- ============ 3. SHOP POP-UP / SALES RECORDS TAB ============ -->
+    <div class="mk_step">3 &middot; Shop pop-up &rarr; Sales records tab (to fix mistakes)</div>
+    <div class="mk_modal">
+        <div class="mh"><div><h5>RYU Tiktok</h5><div class="small muted">S1 <span class="badge_s s-unpaid">Partial</span></div></div><button class="btn-close"></button></div>
+        <div class="mb">
+            <div class="tiles">
+                <div class="tile"><div class="k">Sales</div><div class="v">&#8369;37,350.00</div></div>
+                <div class="tile"><div class="k">Collected</div><div class="v text-success">&#8369;10,000.00</div></div>
+                <div class="tile"><div class="k">Cheques on hand</div><div class="v">&#8369;0.00</div></div>
+                <div class="tile"><div class="k">Outstanding</div><div class="v text-danger">&#8369;27,350.00</div></div>
+            </div>
+            <div class="small muted mt-1">Totals stay money-based (Sales &minus; Collected), same as today.</div>
+            <div class="tabs"><span>Payments <span class="badge bg-secondary">3</span></span><span class="on">Sales records <span class="badge bg-secondary">8</span></span></div>
+            <div class="tools">
+                <div class="seg" id="dr_seg"></div>
+                <input type="search" class="form-control form-control-sm search" placeholder="Search DocNum or Order No.">
+            </div>
+            <div class="new p-2">
+                <div class="selbar">
+                    <button class="btn btn-outline-primary" id="dr_all"><i class="bi bi-check2-all"></i> Select All</button>
+                    <button class="btn btn-outline-secondary" id="dr_none"><i class="bi bi-x-lg"></i> Deselect All</button>
+                    <span class="sum" id="dr_sum"></span>
+                    <button class="btn btn-warning" id="dr_unpaid"><i class="bi bi-arrow-counterclockwise"></i> Mark as Unpaid</button>
+                    <button class="btn btn-outline-danger" id="dr_void"><i class="bi bi-slash-circle"></i> Void</button>
+                </div>
+                <table class="rec">
+                    <thead><tr><th class="cb"><input type="checkbox" id="dr_head"></th><th>Sales record</th><th>Date</th><th class="r">Amount</th><th>Status</th><th>Paid by</th></tr></thead>
+                    <tbody id="dr_rows"></tbody>
+                </table>
+                <div class="callout"><i class="bi bi-info-circle"></i> Only <b>Paid</b> rows have a checkbox here. <b>Mark as Unpaid</b> = ticked by mistake (record goes back to Unpaid, its Pay Date is cleared).
+                    <b>Void</b> = cancel the mark for good (also Unpaid, row kept as history). Pay Dates typed by hand or set by the Paid Upload are never touched.</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="mk_step">4 &middot; What happens behind the scenes</div>
+    <div class="mk_modal"><div class="mb small">
+        <table class="rec">
+            <thead><tr><th>Action</th><th>shop_paid_mark</th><th>tranfile1</th></tr></thead>
+            <tbody>
+                <tr><td>Save payment with ticks</td><td>row per record: status <b>PAID</b>, payment_recid = this payment</td><td>paydate = Payment Date, paydetails = 'Paid via shop payments' (only if Pay Date empty or already ours)</td></tr>
+                <tr><td>Edit payment: untick a record</td><td>status <b>UNPAID</b></td><td>paydate cleared (only if ours)</td></tr>
+                <tr><td>Edit payment: change date</td><td>&mdash;</td><td>paydate of its records updated</td></tr>
+                <tr><td>Delete payment</td><td>its records &rarr; <b>UNPAID</b></td><td>paydate cleared (only if ours)</td></tr>
+                <tr><td>Sales records tab: Mark as Unpaid / Void</td><td><b>UNPAID</b> / <b>VOID</b></td><td>paydate cleared (only if ours)</td></tr>
+                <tr><td>Save payment with no ticks</td><td>nothing</td><td>nothing (money no longer pays records automatically)</td></tr>
+            </tbody>
+        </table>
+    </div></div>
+</div>
+
+<script>
+(function () {
+    function peso(n) { return '₱' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    function amt(n) { return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    function mdy(d) { return d.slice(5, 7) + '/' + d.slice(8, 10) + '/' + d.slice(0, 4); }
+    var $ = function (s) { return document.querySelector(s); };
+
+    // fake records: paidBy = another payment (no checkbox in the form)
+    var recs = [
+        { doc: 'SAL-0101', ord: '578812345', buyer: 'Juan Dela Cruz', date: '2026-10-01', amt: 5000, paidBy: 'Cash 10/05' },
+        { doc: 'SAL-0102', ord: '578812399', buyer: 'Ana Santos',     date: '2026-10-03', amt: 2350, paidBy: '' },
+        { doc: 'SAL-0103', ord: '578812411', buyer: 'Mark Reyes',     date: '2026-10-05', amt: 3000, paidBy: 'GCash 10/20' },
+        { doc: 'SAL-0104', ord: '578812450', buyer: 'Liza Cruz',      date: '2026-10-09', amt: 4200, paidBy: '' },
+        { doc: 'SAL-0105', ord: '578812502', buyer: 'Paolo Lim',      date: '2026-10-12', amt: 1800, paidBy: '' },
+        { doc: 'SAL-0106', ord: '578812577', buyer: 'Grace Tan',      date: '2026-10-15', amt: 6500, paidBy: '' },
+        { doc: 'SAL-0107', ord: '578812601', buyer: 'Rico Bautista',  date: '2026-10-20', amt: 2000, paidBy: '' },
+        { doc: 'SAL-0108', ord: '578812650', buyer: 'Mia Garcia',     date: '2026-10-28', amt: 7500, paidBy: '' },
+        { doc: 'SAL-0109', ord: '578812688', buyer: 'Leo Ramos',      date: '2026-11-02', amt: 3200, paidBy: '' },
+        { doc: 'SAL-0110', ord: '578812701', buyer: 'Joy Mendoza',    date: '2026-11-05', amt: 1350, paidBy: '' }
+    ];
+    var PAGE = 5;
+
+    /* ---- 1. payment form ---- */
+    var pv = { filter: 'Unpaid', q: '', page: 1, ticked: {} };
+    function pvList() {
+        return recs.filter(function (r) {
+            if (pv.filter === 'Unpaid' && r.paidBy) return false;
+            if (pv.filter === 'Paid' && !r.paidBy) return false;
+            var q = pv.q.toLowerCase();
+            return !q || (r.doc + ' ' + r.ord + ' ' + r.buyer).toLowerCase().indexOf(q) >= 0;
+        });
+    }
+    function pvRender() {
+        var list = pvList(), max = Math.max(1, Math.ceil(list.length / PAGE));
+        if (pv.page > max) pv.page = max;
+        var rows = list.slice((pv.page - 1) * PAGE, pv.page * PAGE);
+        var counts = { All: recs.length, Unpaid: recs.filter(function (r) { return !r.paidBy; }).length };
+        counts.Paid = counts.All - counts.Unpaid;
+        $('#pv_seg').innerHTML = ['All', 'Unpaid', 'Paid'].map(function (f) {
+            return '<button data-f="' + f + '" aria-pressed="' + (pv.filter === f) + '">' + f + '<span class="cnt">' + counts[f] + '</span></button>';
+        }).join('');
+        $('#pv_rows').innerHTML = rows.map(function (r) {
+            var on = !!pv.ticked[r.doc];
+            var st = r.paidBy ? '<span class="badge_s s-paid"><i class="bi bi-check-circle-fill"></i>Paid</span><div class="small muted">by ' + r.paidBy + '</div>'
+                   : on ? '<span class="badge_s s-will"><i class="bi bi-check2"></i>Will be paid</span>' : '<span class="badge_s s-unpaid">Unpaid</span>';
+            return '<tr class="' + (on ? 'ticked' : '') + '"><td class="cb">' + (r.paidBy ? '' : '<input type="checkbox" data-doc="' + r.doc + '"' + (on ? ' checked' : '') + '>') + '</td>' +
+                '<td><b>' + r.ord + '</b><div class="small muted">' + r.buyer + ' &middot; ' + r.doc + '</div></td><td>' + mdy(r.date) + '</td><td class="r">' + amt(r.amt) + '</td><td>' + st + '</td></tr>';
+        }).join('') || '<tr><td colspan="5" class="text-center muted p-3">No sales records match.</td></tr>';
+        var tot = list.reduce(function (s, r) { return s + r.amt; }, 0);
+        $('#pv_foot').innerHTML = '<tr><td></td><td colspan="2" class="r">TOTAL (' + list.length + ' records)</td><td class="r">' + amt(tot) + '</td><td></td></tr>';
+        $('#pv_pg').textContent = 'Page ' + pv.page + ' of ' + max;
+        var pageBoxes = rows.filter(function (r) { return !r.paidBy; });
+        $('#pv_head').checked = pageBoxes.length > 0 && pageBoxes.every(function (r) { return pv.ticked[r.doc]; });
+        var ids = Object.keys(pv.ticked), sum = recs.filter(function (r) { return pv.ticked[r.doc]; }).reduce(function (s, r) { return s + r.amt; }, 0);
+        $('#pv_sum').innerHTML = ids.length ? ids.length + ' record' + (ids.length === 1 ? '' : 's') + ' ticked &middot; ' + peso(sum) : '<span class="muted fw-normal">Nothing ticked &mdash; the payment is saved without paying any record.</span>';
+        var d = $('#mk_date').value;
+        $('#cf_text').innerHTML = ids.length ? '<b>' + ids.length + ' sales record' + (ids.length === 1 ? '' : 's') + '</b> (' + peso(sum) + ') will be marked <b>Paid</b> with Pay Date <b>' + mdy(d) + '</b>.<br>Payment amount: ' + peso(10000) +
+            (Math.abs(sum - 10000) > 0.004 ? '<div class="text-warning-emphasis mt-1"><i class="bi bi-exclamation-triangle"></i> Ticked total is ' + (sum > 10000 ? 'more' : 'less') + ' than the payment amount (just a warning, you can still save).</div>' : '')
+            : '<span class="muted">(Tick some records in step 1 to see this.)</span>';
+    }
+    document.addEventListener('change', function (e) {
+        if (e.target.matches('#pv_rows [data-doc]')) { if (e.target.checked) pv.ticked[e.target.dataset.doc] = 1; else delete pv.ticked[e.target.dataset.doc]; pvRender(); }
+        if (e.target.id === 'pv_head') {
+            var list = pvList().slice((pv.page - 1) * PAGE, pv.page * PAGE);
+            list.forEach(function (r) { if (!r.paidBy) { if (e.target.checked) pv.ticked[r.doc] = 1; else delete pv.ticked[r.doc]; } });
+            pvRender();
+        }
+        if (e.target.id === 'mk_date') pvRender();
+    });
+    $('#pv_seg').addEventListener('click', function (e) { var b = e.target.closest('[data-f]'); if (b) { pv.filter = b.dataset.f; pv.page = 1; pvRender(); } });
+    $('#pv_q').addEventListener('input', function () { pv.q = this.value; pv.page = 1; pvRender(); });
+    $('#pv_all').onclick = function () { pvList().forEach(function (r) { if (!r.paidBy) pv.ticked[r.doc] = 1; }); pvRender(); };
+    $('#pv_none').onclick = function () { pv.ticked = {}; pvRender(); };
+    $('#pv_prev').onclick = function () { if (pv.page > 1) { pv.page--; pvRender(); } };
+    $('#pv_next').onclick = function () { pv.page++; pvRender(); };
+    $('#pv_save').onclick = function () { document.querySelector('.confirm').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+
+    /* ---- 3. sales records tab ---- */
+    var dr = { filter: 'Paid', ticked: {} };
+    var marks = { 'SAL-0101': { st: 'PAID', by: 'Cash 10/05 · paid 10/05/2026' }, 'SAL-0103': { st: 'PAID', by: 'GCash 10/20 · paid 10/20/2026' },
+                  'SAL-0105': { st: 'VOID', by: 'voided 11/02 by admin' }, 'SAL-0107': { st: 'UNPAID', by: 'unmarked 11/10 by admin' } };
+    function drRender() {
+        var counts = { All: recs.length, Paid: 0, Unpaid: 0 };
+        recs.forEach(function (r) { counts[marks[r.doc] && marks[r.doc].st === 'PAID' ? 'Paid' : 'Unpaid']++; });
+        $('#dr_seg').innerHTML = ['All', 'Unpaid', 'Paid'].map(function (f) {
+            return '<button data-f="' + f + '" aria-pressed="' + (dr.filter === f) + '">' + f + '<span class="cnt">' + counts[f] + '</span></button>';
+        }).join('');
+        var list = recs.filter(function (r) {
+            var paid = marks[r.doc] && marks[r.doc].st === 'PAID';
+            return dr.filter === 'All' || (dr.filter === 'Paid') === paid;
+        });
+        $('#dr_rows').innerHTML = list.map(function (r) {
+            var m = marks[r.doc], paid = m && m.st === 'PAID', on = !!dr.ticked[r.doc];
+            var st = paid ? '<span class="badge_s s-paid"><i class="bi bi-check-circle-fill"></i>Paid</span>'
+                   : '<span class="badge_s s-unpaid">Unpaid</span>' + (m && m.st === 'VOID' ? ' <span class="badge_s s-void">Void</span>' : '');
+            return '<tr class="' + (on ? 'ticked' : '') + '"><td class="cb">' + (paid ? '<input type="checkbox" data-dr="' + r.doc + '"' + (on ? ' checked' : '') + '>' : '') + '</td>' +
+                '<td><b>' + r.ord + '</b><div class="small muted">' + r.buyer + ' &middot; ' + r.doc + '</div></td><td>' + mdy(r.date) + '</td><td class="r">' + amt(r.amt) + '</td><td>' + st + '</td>' +
+                '<td class="small muted">' + (m ? m.by : '&mdash;') + '</td></tr>';
+        }).join('') || '<tr><td colspan="6" class="text-center muted p-3">No sales records match.</td></tr>';
+        var ids = Object.keys(dr.ticked);
+        $('#dr_sum').textContent = ids.length + ' selected';
+        $('#dr_unpaid').disabled = $('#dr_void').disabled = !ids.length;
+        var boxes = list.filter(function (r) { return marks[r.doc] && marks[r.doc].st === 'PAID'; });
+        $('#dr_head').checked = boxes.length > 0 && boxes.every(function (r) { return dr.ticked[r.doc]; });
+    }
+    function drSet(st, word) {
+        var ids = Object.keys(dr.ticked);
+        if (!ids.length || !confirm(word + ' ' + ids.length + ' record(s)? Their Pay Date set by Shop Payments will be cleared.')) return;
+        ids.forEach(function (d) { marks[d] = { st: st, by: (st === 'VOID' ? 'voided' : 'unmarked') + ' today by admin' }; });
+        dr.ticked = {}; drRender();
+    }
+    document.addEventListener('change', function (e) {
+        if (e.target.matches('#dr_rows [data-dr]')) { if (e.target.checked) dr.ticked[e.target.dataset.dr] = 1; else delete dr.ticked[e.target.dataset.dr]; drRender(); }
+        if (e.target.id === 'dr_head') { recs.forEach(function (r) { if (marks[r.doc] && marks[r.doc].st === 'PAID') { if (e.target.checked) dr.ticked[r.doc] = 1; else delete dr.ticked[r.doc]; } }); drRender(); }
+    });
+    $('#dr_seg').addEventListener('click', function (e) { var b = e.target.closest('[data-f]'); if (b) { dr.filter = b.dataset.f; drRender(); } });
+    $('#dr_all').onclick = function () { recs.forEach(function (r) { if (marks[r.doc] && marks[r.doc].st === 'PAID') dr.ticked[r.doc] = 1; }); drRender(); };
+    $('#dr_none').onclick = function () { dr.ticked = {}; drRender(); };
+    $('#dr_unpaid').onclick = function () { drSet('UNPAID', 'Mark as Unpaid'); };
+    $('#dr_void').onclick = function () { drSet('VOID', 'Void'); };
+
+    pvRender();
+    drRender();
+})();
+</script>
+</body>
+</html>

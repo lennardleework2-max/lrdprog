@@ -6,6 +6,7 @@
 	require_once("resources/connect4.php");
 	require_once("resources/lx2.pdodb.php");
 	require_once('ezpdfclass/class/class.ezpdf.php');
+	require_once __DIR__ . '/resources/func_pdf_logo.php';
 
     // Log export activity
     $username_session = isset($_SESSION['userdesc']) ? $_SESSION['userdesc'] : '';
@@ -30,6 +31,7 @@
     $xreport_title = "List of items";
 		
 	$pdf = new Cezpdf("Letter",'landscape');
+	pdf_add_logo($pdf);
 	$pdf ->selectFont("ezpdfclass/fonts/Helvetica.afm");
 	$pdf->ezStartPageNumbers(500,15,8,'right','Page {PAGENUM}  of  {TOTALPAGENUM}',1);
     date_default_timezone_set('Asia/Manila');

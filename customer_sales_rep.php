@@ -5,7 +5,9 @@ require_once("resources/db_init.php");
 require_once("resources/connect4.php");
 require_once("resources/lx2.pdodb.php");
 require_once('ezpdfclass/class/class.ezpdf.php');
+require_once __DIR__ . '/resources/func_pdf_logo.php';
 require_once('resources/func_pdf2tab.php');
+require_once('resources/func_item_cost.php');
 require_once('vendor/autoload.php');
 
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -40,6 +42,7 @@ PDO_UserActivityLog($link, $username_session, '', $xtrndte_log, $xprog_module_lo
 if (!$is_tab_export) {
     ob_start();
     $pdf = new Cezpdf('Letter', 'landscape');
+    pdf_add_logo($pdf);
     $pdf->selectFont("ezpdfclass/fonts/Helvetica.afm");
     $pdf->ezStartPageNumbers(700, 15, 8, 'right', 'Page {PAGENUM}  of  {TOTALPAGENUM}', 1);
 }
@@ -92,6 +95,15 @@ $window_start_sql = subtract_one_month_same_day($date_to_sql);
 $head_window_start = format_report_date($window_start_sql);
 $head_date_to = format_report_date($date_to_sql);
 $report_user = $username_session !== '' ? $username_session : 'System';
+
+// Get the unmcde for 'pcs' unit measure to filter latest cost lookup
+$pcs_unmcde = '';
+$stmt_pcs = $link->prepare("SELECT unmcde FROM itemunitmeasurefile WHERE LOWER(unmdsc) = 'pcs' LIMIT 1");
+$stmt_pcs->execute();
+$rs_pcs = $stmt_pcs->fetch();
+if ($rs_pcs && !empty($rs_pcs['unmcde'])) {
+    $pcs_unmcde = $rs_pcs['unmcde'];
+}
 
 $xtop = 570;
 $xleft = 25;
@@ -176,69 +188,46 @@ if (!$is_tab_export) {
 $select_db_base = "SELECT
     itemfile.itmcde,
     itemfile.itmdsc,
-    COALESCE(platform_sales.tiktok_qty, 0) AS tiktok_qty,
-    COALESCE(platform_sales.lazada_qty, 0) AS lazada_qty,
-    COALESCE(platform_sales.shopee_qty, 0) AS shopee_qty,
-    COALESCE(platform_sales.ryu_qty, 0) AS ryu_qty,
-    COALESCE(all_sales.sold_qty_30, 0) AS sold_qty_30,
-    COALESCE(total_stock.current_total_stock, 0) AS current_total_stock,
-    COALESCE(current_stock.current_stock, 0) AS current_stock,
-    COALESCE((
-        SELECT pur_tranfile2.untprc
-        FROM tranfile2 pur_tranfile2
-        INNER JOIN tranfile1 pur_tranfile1 ON pur_tranfile2.docnum = pur_tranfile1.docnum
-        WHERE pur_tranfile2.itmcde = itemfile.itmcde
-          AND pur_tranfile1.trncde = 'PUR'
-          AND pur_tranfile1.trndte <= '" . $date_to_sql . "'
-        ORDER BY pur_tranfile1.trndte DESC, pur_tranfile2.recid DESC
-        LIMIT 1
-    ), 0) AS latest_cost
+    COALESCE(sales_30.tiktok_qty, 0) AS tiktok_qty,
+    COALESCE(sales_30.lazada_qty, 0) AS lazada_qty,
+    COALESCE(sales_30.shopee_qty, 0) AS shopee_qty,
+    COALESCE(sales_30.ryu_qty, 0) AS ryu_qty,
+    COALESCE(sales_30.sold_qty_30, 0) AS sold_qty_30,
+    COALESCE(stock_totals.current_total_stock, 0) AS current_total_stock,
+    COALESCE(stock_totals.current_stock, 0) AS current_stock
 FROM itemfile
 LEFT JOIN (
     SELECT
         sale_tranfile2.itmcde,
-        SUM(CASE WHEN UPPER(customerfile.cusdsc) = 'TIKTOK' THEN sale_tranfile2.itmqty ELSE 0 END) AS tiktok_qty,
-        SUM(CASE WHEN UPPER(customerfile.cusdsc) = 'LAZADA' THEN sale_tranfile2.itmqty ELSE 0 END) AS lazada_qty,
-        SUM(CASE WHEN UPPER(customerfile.cusdsc) = 'SHOPEE' THEN sale_tranfile2.itmqty ELSE 0 END) AS shopee_qty,
-        SUM(CASE WHEN UPPER(customerfile.cusdsc) = 'RYU' THEN sale_tranfile2.itmqty ELSE 0 END) AS ryu_qty
+        SUM(CASE WHEN UPPER(customerfile.cusdsc) = 'TIKTOK' THEN sale_tranfile2.stkqty * -1 ELSE 0 END) AS tiktok_qty,
+        SUM(CASE WHEN UPPER(customerfile.cusdsc) = 'LAZADA' THEN sale_tranfile2.stkqty * -1 ELSE 0 END) AS lazada_qty,
+        SUM(CASE WHEN UPPER(customerfile.cusdsc) = 'SHOPEE' THEN sale_tranfile2.stkqty * -1 ELSE 0 END) AS shopee_qty,
+        SUM(CASE WHEN UPPER(customerfile.cusdsc) = 'RYU' THEN sale_tranfile2.stkqty * -1 ELSE 0 END) AS ryu_qty,
+        SUM(sale_tranfile2.stkqty * -1) AS sold_qty_30
     FROM tranfile1 sale_tranfile1
     INNER JOIN tranfile2 sale_tranfile2 ON sale_tranfile1.docnum = sale_tranfile2.docnum
     INNER JOIN customerfile ON sale_tranfile1.cuscde = customerfile.cuscde
     WHERE sale_tranfile1.trncde = 'SAL'
       AND sale_tranfile1.trndte >= '" . $window_start_sql . "'
       AND sale_tranfile1.trndte <= '" . $date_to_sql . "'
-      AND UPPER(customerfile.cusdsc) IN ('TIKTOK', 'LAZADA', 'SHOPEE', 'RYU')
     GROUP BY sale_tranfile2.itmcde
-) platform_sales ON itemfile.itmcde = platform_sales.itmcde
-LEFT JOIN (
-    SELECT
-        ratio_tranfile2.itmcde,
-        SUM(ratio_tranfile2.itmqty) AS sold_qty_30
-    FROM tranfile1 ratio_tranfile1
-    INNER JOIN tranfile2 ratio_tranfile2 ON ratio_tranfile1.docnum = ratio_tranfile2.docnum
-    WHERE ratio_tranfile1.trncde = 'SAL'
-      AND ratio_tranfile1.trndte >= '" . $window_start_sql . "'
-      AND ratio_tranfile1.trndte <= '" . $date_to_sql . "'
-    GROUP BY ratio_tranfile2.itmcde
-) all_sales ON itemfile.itmcde = all_sales.itmcde
-LEFT JOIN (
-    SELECT
-        all_stock_tranfile2.itmcde,
-        SUM(all_stock_tranfile2.stkqty) AS current_total_stock
-    FROM tranfile1 all_stock_tranfile1
-    LEFT JOIN tranfile2 all_stock_tranfile2 ON all_stock_tranfile1.docnum = all_stock_tranfile2.docnum
-    WHERE all_stock_tranfile2.itmcde IS NOT NULL
-    GROUP BY all_stock_tranfile2.itmcde
-) total_stock ON itemfile.itmcde = total_stock.itmcde
+) sales_30 ON itemfile.itmcde = sales_30.itmcde
 LEFT JOIN (
     SELECT
         stock_tranfile2.itmcde,
-        SUM(stock_tranfile2.stkqty) AS current_stock
-    FROM tranfile1 stock_tranfile1
-    INNER JOIN tranfile2 stock_tranfile2 ON stock_tranfile1.docnum = stock_tranfile2.docnum
-    WHERE stock_tranfile1.trndte <= '" . $date_to_sql . "'
+        SUM(stock_tranfile2.stkqty) AS current_total_stock,
+        SUM(CASE WHEN stock_tranfile1.trndte <= '" . $date_to_sql . "' THEN stock_tranfile2.stkqty ELSE 0 END) AS current_stock
+    FROM tranfile2 stock_tranfile2
+    LEFT JOIN tranfile1 stock_tranfile1 ON stock_tranfile2.docnum = stock_tranfile1.docnum
+    WHERE stock_tranfile2.itmcde IS NOT NULL
     GROUP BY stock_tranfile2.itmcde
-) current_stock ON itemfile.itmcde = current_stock.itmcde";
+) stock_totals ON itemfile.itmcde = stock_totals.itmcde";
+
+// Valuation is computed in PHP below, so sort it there; SQL keeps item order as the tie-break
+$sort_valuation_in_php = ($sort_field === 'current_inventory_valuation');
+if ($sort_valuation_in_php) {
+    $sort_field_sql = 'base.itmdsc';
+}
 
 $select_db = "SELECT
     base.itmcde,
@@ -251,16 +240,32 @@ $select_db = "SELECT
     base.current_total_stock,
     base.current_stock,
     base.sold_qty_30,
-    CASE WHEN base.sold_qty_30 = 0 THEN 0 ELSE (base.current_stock / base.sold_qty_30) END AS inventory_ratio,
-    base.latest_cost,
-    (base.current_stock * base.latest_cost) AS current_inventory_valuation
+    CASE WHEN base.sold_qty_30 = 0 THEN 0 ELSE (base.current_stock / base.sold_qty_30) END AS inventory_ratio
 FROM (" . $select_db_base . ") base
 ORDER BY " . $sort_field_sql . " " . $sort_order . ", base.itmdsc ASC";
 
 $stmt_main = $link->prepare($select_db);
 $stmt_main->execute();
+$report_rows = $stmt_main->fetchAll();
 
-$report_rows = array();
+// Cost follows the Sales Costing rule (resources/func_item_cost.php); fallback purchase UOM = pcs
+list($cost_cache, $pur_cost_cache) = get_item_cost_caches($link, array_column($report_rows, 'itmcde'));
+foreach ($report_rows as $row_idx => $row) {
+    $unit_cost = resolve_item_unit_cost($cost_cache, $pur_cost_cache, $row['itmcde'], $pcs_unmcde);
+    $report_rows[$row_idx]['latest_cost'] = $unit_cost;
+    $report_rows[$row_idx]['current_inventory_valuation'] = (float) $row['current_stock'] * $unit_cost;
+}
+
+if ($sort_valuation_in_php) {
+    usort($report_rows, function ($a, $b) use ($sort_order) {
+        $cmp = $a['current_inventory_valuation'] <=> $b['current_inventory_valuation'];
+        if ($sort_order === 'DESC') {
+            $cmp = -$cmp;
+        }
+        return $cmp !== 0 ? $cmp : strcasecmp((string) $a['itmdsc'], (string) $b['itmdsc']);
+    });
+}
+
 $total_tiktok = 0;
 $total_lazada = 0;
 $total_shopee = 0;
@@ -269,8 +274,7 @@ $total_ryu = 0;
 $total_current_total_stock = 0;
 $total_valuation = 0;
 
-while ($rs_main = $stmt_main->fetch()) {
-    $report_rows[] = $rs_main;
+foreach ($report_rows as $rs_main) {
 
     $total_tiktok += (float) $rs_main["tiktok_qty"];
     $total_lazada += (float) $rs_main["lazada_qty"];

@@ -7,6 +7,7 @@ ini_set('memory_limit',-1);
 	require_once("resources/connect4.php");
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
+    require_once __DIR__ . '/resources/func_pdf_logo.php';
 	require_once('resources/func_pdf2tab.php');
 
     $tab_file_type = 'xlsx';
@@ -45,6 +46,7 @@ ini_set('memory_limit',-1);
 		$pdf = new Cezpdf('Letter','portrait');
 
 	}
+    pdf_add_logo($pdf);
 
     $pdf ->selectFont("ezpdfclass/fonts/Helvetica.afm");
 	$pdf->ezStartPageNumbers(500,15,8,'right','Page {PAGENUM}  of  {TOTALPAGENUM}',1);

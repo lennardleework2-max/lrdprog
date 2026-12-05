@@ -6,6 +6,7 @@
 	require_once("resources/connect4.php");
 	require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
+    require_once __DIR__ . '/resources/func_pdf_logo.php';
     require_once('resources/func_pdf2tab.php');
 
     ob_start();
@@ -22,6 +23,7 @@
 		$pdf = new Cezpdf('Letter','landscape');
 
 	}
+    pdf_add_logo($pdf);
 
     $pdf ->selectFont("ezpdfclass/fonts/Helvetica.afm");
 
@@ -130,7 +132,7 @@
     tranfile1.trndte as tranfile1_trndte,tranfile1.trntot as tranfile1_trntot,tranfile1.orderby as tranfile1_orderby,tranfile1.recid as tranfile1_recid,tranfile1.ordernum as tranfile1_ordernum,
     customerfile.recid as customerfile1_recid, customerfile.cusdsc as customerfile_cusdsc, tranfile1.paydate as tranfile1_paydate, tranfile1.paydetails as tranfile1_paydetails,
     customerfile.cusdsc, customerfile.cuscde FROM tranfile1 LEFT JOIN customerfile ON 
-    tranfile1.cuscde = customerfile.cuscde WHERE true AND trncde='".$_POST['trncde_hidden']."' ".$xfilter." ORDER BY tranfile1.docnum ASC";
+    tranfile1.cuscde = customerfile.cuscde WHERE true AND tranfile1.trncde='".$_POST['trncde_hidden']."' ".$xfilter." ORDER BY tranfile1.docnum ASC";
 
     $stmt_main	= $link->prepare($select_db);
     $stmt_main->execute();
