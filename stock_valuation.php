@@ -171,7 +171,7 @@ require "includes/main_header.php";
                 document.forms.myforms.method = "post";
                 document.forms.myforms.action = "stock_valuation_pdf.php";
                 //document.forms.myforms.action = "var_dump.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
 
             }
 
@@ -181,7 +181,7 @@ require "includes/main_header.php";
                 document.forms.myforms.target = "_blank";
                 document.forms.myforms.method = "post";
                 document.forms.myforms.action = "stock_valuation_pdf.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
 
             }
 

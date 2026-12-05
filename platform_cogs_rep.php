@@ -23,6 +23,7 @@
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
 
     ob_start();
@@ -98,6 +99,7 @@
     $stmt_main = $link->prepare($select_db);
     $stmt_main->execute();
     $sal_rows = $stmt_main->fetchAll(PDO::FETCH_ASSOC);
+    pdf_export_check(count($sal_rows));
 
     // ---- batch-load pcs code, conversions and costs for the items sold ----
     $unique_items = array();

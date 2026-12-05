@@ -474,7 +474,7 @@ $prog_name = "Sales Return";
             document.forms.myforms.method = "post";
             //document.forms.myforms.action = "var_dump.php";
             document.forms.myforms.action = "salesret_tranfile2_pdf.php";
-            document.forms.myforms.submit();
+            pdf_export(document.forms.myforms);
         }
 
         function print_pdf(){
@@ -483,7 +483,7 @@ $prog_name = "Sales Return";
             document.forms.myforms.method = "post";
             //document.forms.myforms.action = "var_dump.php";
             document.forms.myforms.action = "tranfile1_pdf.php";
-            document.forms.myforms.submit();
+            pdf_export(document.forms.myforms);
         }
 
         function print_txt(){

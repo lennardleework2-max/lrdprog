@@ -110,7 +110,7 @@ $trncde = "PUR";
                 document.forms.myforms.target = "_blank";
                 document.forms.myforms.method = "post";
                 document.forms.myforms.action = "expensetype_rep_expenses.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
             }
 
             function exp_txt(){
@@ -120,7 +120,7 @@ $trncde = "PUR";
                 document.forms.myforms.target = "_blank";
                 document.forms.myforms.method = "post";
                 document.forms.myforms.action = "expensetype_rep_expenses.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
             }
     </script>
 

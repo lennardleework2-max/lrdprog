@@ -7,6 +7,7 @@
 	require_once("resources/lx2.pdodb.php");
 	require_once('ezpdfclass/class/class.ezpdf.php');
 	require_once __DIR__ . '/resources/func_pdf_logo.php';
+	require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
 
     // Log export activity
@@ -228,6 +229,7 @@
    
     $stmt_main	= $link->prepare($select_db_main);
     $stmt_main->execute();
+    pdf_export_check($stmt_main->rowCount());
     while($rs_main = $stmt_main->fetch()){    
 
         $fields_count_data = 0;

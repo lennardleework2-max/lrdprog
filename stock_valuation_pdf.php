@@ -9,6 +9,7 @@
 	require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass_new/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
     require_once('resources/func_item_cost.php');
 
@@ -186,6 +187,7 @@
     $stmt_main	= $link->prepare($select_db);
     $stmt_main->execute();
     $main_rows = $stmt_main->fetchAll();
+    pdf_export_check(count($main_rows));
 
     // Last Cost follows the Sales Costing rule (resources/func_item_cost.php); fallback purchase UOM = pcs
     list($cost_cache, $pur_cost_cache) = get_item_cost_caches($link, array_column($main_rows, 'itmcde'));

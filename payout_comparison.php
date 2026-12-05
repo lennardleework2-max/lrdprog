@@ -150,7 +150,7 @@ require "includes/main_header.php";
                 document.forms.myforms.target = "_blank";
                 document.forms.myforms.method = "post";
                 document.forms.myforms.action = "payout_comparison_rep.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
             }
 
             function exp_txt(){
@@ -159,7 +159,7 @@ require "includes/main_header.php";
                 document.forms.myforms.target = "_blank";
                 document.forms.myforms.method = "post";
                 document.forms.myforms.action = "payout_comparison_rep.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
             }
 
             // No items selected = report covers all items.

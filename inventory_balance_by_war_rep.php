@@ -5,6 +5,7 @@
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
 
     // ========================================================================
@@ -337,6 +338,7 @@
     $stmt_main = $link->prepare($select_db);
     $stmt_main->execute($params);
     $all_rows = $stmt_main->fetchAll(PDO::FETCH_ASSOC);
+    pdf_export_check(count($all_rows));
 
     // Organize data into hierarchical structure: warehouse → floor → item → UOM rows
     // Then sort items by subtotal (highest to lowest) within each floor
@@ -938,6 +940,7 @@
         $stmt_main = $link->prepare($select_db);
         $stmt_main->execute($params);
         $all_rows = $stmt_main->fetchAll(PDO::FETCH_ASSOC);
+        pdf_export_check(count($all_rows));
 
         // Organize data into hierarchical structure
         $warehouses = array();

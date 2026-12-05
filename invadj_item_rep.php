@@ -109,7 +109,7 @@ $trncde = "ADJ";
                 document.forms.myforms.method = "post";
                 document.forms.myforms.action = "item_rep_invadj.php";
                 //document.forms.myforms.action = "var_dump.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
             }
 
             function exp_txt(){
@@ -117,7 +117,7 @@ $trncde = "ADJ";
                 document.forms.myforms.target = "_blank";
                 document.forms.myforms.method = "post";
                 document.forms.myforms.action = "item_rep_invadj.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
             }
     </script>
 

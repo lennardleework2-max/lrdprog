@@ -1288,7 +1288,7 @@ if($display_usercode !== ''){
             document.forms.myforms.target = "_blank";
             document.forms.myforms.method = "post";
             document.forms.myforms.action = "pdf_test.php";
-            document.forms.myforms.submit();
+            pdf_export(document.forms.myforms);
         }
 
         var back_check = false;

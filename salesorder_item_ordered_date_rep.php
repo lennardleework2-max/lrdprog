@@ -114,7 +114,7 @@ $trncde = "SAL";
                 document.forms.myforms.method = "post";
                 document.forms.myforms.action = "item_ordered_date_rep_salesorder.php";
                 //document.forms.myforms.action = "var_dump.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
             }
 
             function exp_txt(){
@@ -125,7 +125,7 @@ $trncde = "SAL";
                 document.forms.myforms.method = "post";
                 //document.forms.myforms.action = "item_ordered_date_txt_salesorder.php";
                 document.forms.myforms.action = "item_ordered_date_rep_salesorder.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
             }
     </script>
 

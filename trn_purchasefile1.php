@@ -472,14 +472,14 @@ $prog_name = "Purchases";
             document.forms.myforms.target = "_blank";
             document.forms.myforms.method = "post";
             document.forms.myforms.action = "purchase_tranfile2_pdf.php";
-            document.forms.myforms.submit();
+            pdf_export(document.forms.myforms);
         }
 
         function print_pdf(){
             document.forms.myforms.target = "_blank";
             document.forms.myforms.method = "post";
             document.forms.myforms.action = "tranfile1_pdf.php";
-            document.forms.myforms.submit();
+            pdf_export(document.forms.myforms);
         }
 
         function print_txt(){

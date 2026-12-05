@@ -645,7 +645,7 @@ if($default_warcde !== '' && isset($warehouse_floor_map[$default_warcde])){
         document.forms.myforms.target = "_blank";
         document.forms.myforms.method = "post";
         document.forms.myforms.action = "sales_fileupload_pdf.php";
-        document.forms.myforms.submit();
+        pdf_export(document.forms.myforms);
     }
 
     function xlsxUpload(){
@@ -655,7 +655,7 @@ if($default_warcde !== '' && isset($warehouse_floor_map[$default_warcde])){
         document.forms.myforms.target = "_blank";
         document.forms.myforms.method = "post";
         document.forms.myforms.action = "sales_fileupload_pdf.php";
-        document.forms.myforms.submit();
+        pdf_export(document.forms.myforms);
     }  
 
     function escapeUploadSummaryHtml(value) {

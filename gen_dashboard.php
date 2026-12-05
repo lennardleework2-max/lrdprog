@@ -2195,26 +2195,26 @@ beaver_log("CHECKPOINT: Starting HTML output (page render begins)");
         criticalInventoryCard.addEventListener('click', function(event){
             event.preventDefault();
             event.stopPropagation();
-            window.open(criticalInventoryUrl, '_blank', 'noopener,noreferrer');
+            pdf_export_url(criticalInventoryUrl, 'pdf');
         });
 
         criticalInventoryCard.addEventListener('keydown', function(event){
             if(event.key === 'Enter' || event.key === ' '){
                 event.preventDefault();
-                window.open(criticalInventoryUrl, '_blank', 'noopener,noreferrer');
+                pdf_export_url(criticalInventoryUrl, 'pdf');
             }
         });
 
         slowMovingCard.addEventListener('click', function(event){
             event.preventDefault();
             event.stopPropagation();
-            window.open(slowMovingUrl, '_blank', 'noopener,noreferrer');
+            pdf_export_url(slowMovingUrl, 'pdf');
         });
 
         slowMovingCard.addEventListener('keydown', function(event){
             if(event.key === 'Enter' || event.key === ' '){
                 event.preventDefault();
-                window.open(slowMovingUrl, '_blank', 'noopener,noreferrer');
+                pdf_export_url(slowMovingUrl, 'pdf');
             }
         });
 
@@ -2348,7 +2348,7 @@ beaver_log("CHECKPOINT: Starting HTML output (page render begins)");
             form.appendChild(markerInput);
 
             document.body.appendChild(form);
-            form.submit();
+            pdf_export(form);
         }
 
         bestSalesmanPrevMonthCard.addEventListener('click', function(event){

@@ -113,7 +113,7 @@ $trncde = "PUR";
                 document.forms.myforms.method = "post";
                 document.forms.myforms.action = "item_rep_purchasesorder.php";
                 //document.forms.myforms.action = "var_dump.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
             }
 
             function exp_txt(){
@@ -124,7 +124,7 @@ $trncde = "PUR";
                 document.forms.myforms.method = "post";
                 //document.forms.myforms.action = "item_txt_purchasesorder.php";
                 document.forms.myforms.action = "item_rep_purchasesorder.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
             }
     </script>
 

@@ -557,7 +557,7 @@ $current_datetime = date("Y-m-d H:i:s");
         document.forms.myforms.target = "_blank";
         document.forms.myforms.method = "post";
         document.forms.myforms.action = "sales_payout_pdf.php";
-        document.forms.myforms.submit();
+        pdf_export(document.forms.myforms);
 
         // restore the form for further uploads on this page
         document.forms.myforms.target = "";

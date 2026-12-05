@@ -168,7 +168,8 @@ $(function () {
         else if (from && to && from > to) msg = 'From date must be on or before the To date.';
         else if (!(limit >= 1 && limit <= 100 && Math.floor(limit) === limit)) msg = 'Past payments must be a whole number from 1 to 100.';
         $('#bb_msg').text(msg);
-        if (msg) e.preventDefault();
+        e.preventDefault();
+        if (!msg) pdf_export(this);
     });
 });
 </script>

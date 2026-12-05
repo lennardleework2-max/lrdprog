@@ -5,6 +5,7 @@
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
     require_once('vendor/autoload.php');
 
@@ -114,6 +115,7 @@
     $stmt_items = $link->prepare($select_items);
     $stmt_items->execute();
     $item_rows = $stmt_items->fetchAll(PDO::FETCH_ASSOC);
+    pdf_export_add_rows(count($item_rows));
 
     // Prepare detail query with UOM and Warehouse joins
     $detail_sql = "SELECT tranfile2.docnum,
@@ -146,6 +148,7 @@
     foreach($item_rows as $item_row){
         $stmt_details->execute(array($item_row['itmcde'], $_POST['trncde_hidden']));
         $detail_rows = $stmt_details->fetchAll(PDO::FETCH_ASSOC);
+        pdf_export_add_rows(count($detail_rows));
 
         if(empty($detail_rows)){
             continue;
@@ -484,6 +487,7 @@
 
         $stmt_items = $link->prepare($select_items);
         $stmt_items->execute();
+        pdf_export_add_rows($stmt_items->rowCount());
 
         $detail_sql = "SELECT tranfile2.docnum,
                 tranfile2.itmqty,
@@ -519,6 +523,7 @@
             );
 
             $stmt_details->execute(array($item_row['itmcde'], $trncde_hidden));
+            pdf_export_add_rows($stmt_details->rowCount());
 
             while($detail_row = $stmt_details->fetch()){
                 $trndte = '';

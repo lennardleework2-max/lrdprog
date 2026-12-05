@@ -11,6 +11,7 @@
 	require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass_new/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
     require_once('resources/func_item_cost.php');
 
@@ -219,6 +220,7 @@
             ORDER BY tranfile2.itmcde ASC, tranfile1.trndte ASC, tranfile2.recid ASC";
         $stmt_main2 = $link->prepare($select_db2);
         $stmt_main2->execute($item_codes);
+        pdf_export_check($stmt_main2->rowCount());
 
         // Cost per unit follows the Sales Costing rule (resources/func_item_cost.php)
         list($cost_cache, $pur_cost_cache) = get_item_cost_caches($link, $item_codes);

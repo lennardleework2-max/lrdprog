@@ -11,6 +11,7 @@
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
     require_once('resources/stdfunc100.php');
 
@@ -202,6 +203,7 @@
 
     $stmt_all = $link->prepare($select_db_all);
     $stmt_all->execute();
+    pdf_export_check($stmt_all->rowCount());
 
     // MEMORY OPTIMIZATION: Stream-process rows instead of loading all into memory
     // Process one document at a time as rows come in (SQL already ordered by docnum)

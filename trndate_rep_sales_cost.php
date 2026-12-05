@@ -7,6 +7,7 @@
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
     require_once('resources/stdfunc100.php');
 
@@ -286,6 +287,7 @@
     $stmt_all = $link->prepare($select_all);
     $stmt_all->execute(array_merge(array($_POST['trncde_hidden']), $xfilter_params));
     $all_rows = $stmt_all->fetchAll(PDO::FETCH_ASSOC);
+    pdf_export_check(count($all_rows));
 
     // Collect all unique item codes for batch cost lookup
     $unique_items = array();

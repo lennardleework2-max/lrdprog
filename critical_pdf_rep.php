@@ -6,6 +6,7 @@ require_once('resources/connect4.php');
 require_once('resources/lx2.pdodb.php');
 require_once('ezpdfclass_new/class/class.ezpdf.php');
 require_once __DIR__ . '/resources/func_pdf_logo.php';
+require_once __DIR__ . '/resources/func_pdf_limit.php';
 require_once('vendor/autoload.php');
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -19,7 +20,7 @@ $output_type=isset($_POST['txt_output_type'])?(string)$_POST['txt_output_type']:
 if(!empty($_REQUEST['date_search'])){$timestamp=strtotime($_REQUEST['date_search']);if($timestamp!==false)$date_filter=date('Y-m-d',$timestamp);}
 $item_filter=isset($_REQUEST['item'])?trim((string)$_REQUEST['item']):'';
 $item_sql='SELECT * FROM itemfile';$item_params=array();if($item_filter!==''){$item_sql.=' WHERE itmcde=?';$item_params[]=$item_filter;}$item_sql.=' ORDER BY itmdsc ASC';
-$item_stmt=$link->prepare($item_sql);$item_stmt->execute($item_params);
+$item_stmt=$link->prepare($item_sql);$item_stmt->execute($item_params);pdf_export_check($item_stmt->rowCount());
 $balance_sql='SELECT SUM(tranfile2.stkqty) AS xsum FROM tranfile2 LEFT JOIN tranfile1 ON tranfile1.docnum=tranfile2.docnum WHERE tranfile2.itmcde=?';if($date_filter!=='')$balance_sql.=' AND tranfile1.trndte<=?';$balance_stmt=$link->prepare($balance_sql);
 $po_stmt=$link->prepare('SELECT purchasesorderfile2.itmqty,purchasesorderfile1.trndte AS po1_trndte FROM purchasesorderfile2 LEFT JOIN purchasesorderfile1 ON purchasesorderfile2.docnum=purchasesorderfile1.docnum WHERE purchasesorderfile2.itmcde=? ORDER BY purchasesorderfile1.trndte DESC LIMIT 1');
 $recent_po_stmt=$link->prepare('SELECT purchasesorderfile1.ordernum FROM purchasesorderfile2 INNER JOIN purchasesorderfile1 ON purchasesorderfile1.docnum=purchasesorderfile2.docnum WHERE purchasesorderfile2.itmcde=? ORDER BY purchasesorderfile1.trndte DESC, purchasesorderfile2.recid DESC LIMIT 1');

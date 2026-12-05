@@ -653,7 +653,8 @@ function print_txt(){
     document.forms.myforms.method="post";
     document.forms.myforms.target="_blank";
     document.forms.myforms.action=location_submit;
-    document.forms.myforms.submit();
+    // loading box on this page (js/pdf_export.js); plain submit on pages without it
+    if(window.pdf_export){ pdf_export(document.forms.myforms); } else { document.forms.myforms.submit(); }
 }
 function print_pdf(){
 
@@ -667,7 +668,8 @@ function print_pdf(){
     document.forms.myforms.method="post";
     document.forms.myforms.target="_blank";
     document.forms.myforms.action=location_submit;
-    document.forms.myforms.submit();
+    // loading box on this page (js/pdf_export.js); plain submit on pages without it
+    if(window.pdf_export){ pdf_export(document.forms.myforms); } else { document.forms.myforms.submit(); }
 }
 
 function alert_delete_bom(xmsg){

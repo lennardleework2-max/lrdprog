@@ -8,6 +8,7 @@ ini_set('memory_limit',-1);
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
 	require_once('resources/func_pdf2tab.php');
 
     $tab_file_type = 'xlsx';
@@ -160,6 +161,7 @@ $select_db="SELECT salesman_name,sum(trntot) as tot_trntot
 
     $stmt_main	= $link->prepare($select_db);
     $stmt_main->execute();
+    pdf_export_check($stmt_main->rowCount());
     $grand_total = 0;
     while($rs_main = $stmt_main->fetch()){
 

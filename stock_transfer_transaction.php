@@ -304,7 +304,7 @@ $prog_name = "Stock Transfer";
             document.forms.myforms.target = "_blank";
             document.forms.myforms.method = "post";
             document.forms.myforms.action = "invadj_tranfile2_pdf.php";
-            document.forms.myforms.submit();
+            pdf_export(document.forms.myforms);
         }
 
         function page_click_sales(event_action, xextra){

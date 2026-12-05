@@ -7,6 +7,7 @@
 	require_once("resources/lx2.pdodb.php");
 	require_once('ezpdfclass/class/class.ezpdf.php');
 	require_once __DIR__ . '/resources/func_pdf_logo.php';
+	require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
     require_once('vendor/autoload.php');
 
@@ -562,6 +563,7 @@
                        ORDER BY salesorderfile1.trndte ASC, salesorderfile2.recid ASC";
         $stmt_main2 = $link->prepare($select_db2);
         $stmt_main2->execute();
+        pdf_export_add_rows($stmt_main2->rowCount());
 
         while($rs_main2 = $stmt_main2->fetch()){
             $ordered_date = null;
@@ -599,6 +601,7 @@
         $select_db = "SELECT * FROM itemfile WHERE true ".$xfilter." ORDER BY itmdsc ASC";
         $stmt_main = $link->prepare($select_db);
         $stmt_main->execute();
+        pdf_export_add_rows($stmt_main->rowCount());
 
         while($rs_main = $stmt_main->fetch()){
             $detail_rows = fetch_salesorder_item_ordered_date_rows($link, $rs_main['itmcde'], $xfilter2);

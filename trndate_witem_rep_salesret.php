@@ -7,6 +7,7 @@
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
     require_once('resources/stdfunc100.php');
     require_once('vendor/autoload.php');
@@ -125,6 +126,7 @@
 
     $stmt_main = $link->prepare($select_db);
     $stmt_main->execute();
+    pdf_export_add_rows($stmt_main->rowCount());
 
     $report_data = array();
     $grand_total = 0;
@@ -153,6 +155,7 @@
             WHERE tranfile2.docnum='".$rs_main['tranfile1_docnum']."'";
         $stmt_main2 = $link->prepare($select_db2);
         $stmt_main2->execute();
+        pdf_export_add_rows($stmt_main2->rowCount());
 
         $items = array();
         $price_tot = 0;

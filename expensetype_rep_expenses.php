@@ -7,6 +7,7 @@
 	require_once("resources/lx2.pdodb.php");
 	require_once('ezpdfclass/class/class.ezpdf.php');
 	require_once __DIR__ . '/resources/func_pdf_logo.php';
+	require_once __DIR__ . '/resources/func_pdf_limit.php';
 	require_once('resources/func_pdf2tab.php');
     ob_start();
 
@@ -113,6 +114,7 @@
     $select_db = "SELECT * FROM expensetypefile WHERE true ".$xfilter;
     $stmt_main	= $link->prepare($select_db);
     $stmt_main->execute();
+    pdf_export_add_rows($stmt_main->rowCount());
     $grand_total = 0;
     $xcounter_rows = 0;
     $old_item = '';
@@ -158,6 +160,7 @@
 	                        WHERE expensefile1.expense_cde='".$rs_main['expense_cde']."' ORDER BY expensefile1.recid ASC";
         $stmt_main2	= $link->prepare($select_db2);
         $stmt_main2->execute();
+        pdf_export_add_rows($stmt_main2->rowCount());
         $subtotal = 0;
         $subtotal_itmqty = 0;
         $subtotal_weighted = 0;

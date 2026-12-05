@@ -632,7 +632,7 @@ if(isset($_POST['recid_hidden']) && !empty($_POST['recid_hidden'])){
             document.forms.myforms.target = "_blank";
             document.forms.myforms.method = "post";
             document.forms.myforms.action = "dr_declaration_form.php";
-            document.forms.myforms.submit();
+            pdf_export(document.forms.myforms);
         }
 
         function print_pdf(){
@@ -640,7 +640,7 @@ if(isset($_POST['recid_hidden']) && !empty($_POST['recid_hidden'])){
             document.forms.myforms.target = "_blank";
             document.forms.myforms.method = "post";
             document.forms.myforms.action = "pdf_test.php";
-            document.forms.myforms.submit();
+            pdf_export(document.forms.myforms);
         }
 
         function print_dr(){
@@ -648,7 +648,7 @@ if(isset($_POST['recid_hidden']) && !empty($_POST['recid_hidden'])){
             document.forms.myforms.target = "_blank";
             document.forms.myforms.method = "post";
             document.forms.myforms.action = "dr_rep_sales.php";
-            document.forms.myforms.submit();
+            pdf_export(document.forms.myforms);
         }
 
 

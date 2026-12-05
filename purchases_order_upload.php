@@ -1303,7 +1303,7 @@ while($rs_supplier = $stmt_supplier->fetch()){
         document.forms.myforms.target = '_blank';
         document.forms.myforms.method = 'post';
         document.forms.myforms.action = 'purchases_order_upload_export_pdf.php';
-        document.forms.myforms.submit();
+        pdf_export(document.forms.myforms);
     }
 
     function formatNumber(num) {

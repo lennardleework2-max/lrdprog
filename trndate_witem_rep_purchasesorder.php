@@ -7,6 +7,7 @@
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
     require_once('resources/stdfunc100.php');
 
@@ -194,6 +195,7 @@
         ORDER BY purchasesorderfile2.docnum ASC, purchasesorderfile2.recid ASC";
     $stmt_items = $link->prepare($select_items);
     $stmt_items->execute();
+    pdf_export_check($stmt_items->rowCount());
     $items_by_docnum = array();
     while($item_row = $stmt_items->fetch(PDO::FETCH_ASSOC)){
         $docnum = $item_row['po2_docnum'];

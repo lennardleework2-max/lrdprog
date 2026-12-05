@@ -7,6 +7,7 @@
 	require_once("resources/lx2.pdodb.php");
 	require_once('ezpdfclass/class/class.ezpdf.php');
 	require_once __DIR__ . '/resources/func_pdf_logo.php';
+	require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
 
     ob_start();
@@ -167,6 +168,7 @@
     $select_db = "SELECT * FROM itemfile WHERE true ".$xfilter;
     $stmt_main	= $link->prepare($select_db);
     $stmt_main->execute(array($_POST['item']));
+    pdf_export_add_rows($stmt_main->rowCount());
     $grand_total = 0;
     $col_ordered_date = 25;
     $col_upload_date = 105;
@@ -192,6 +194,7 @@
         $stmt_main2	= $link->prepare($select_db2);
         $stmt_main2->execute();
         $detail_rows = $stmt_main2->fetchAll(PDO::FETCH_ASSOC);
+        pdf_export_add_rows(count($detail_rows));
 
         if(empty($detail_rows)){
             continue;

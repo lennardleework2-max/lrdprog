@@ -7,6 +7,7 @@
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
 	require_once('resources/func_pdf2tab.php');
 
     ob_start();
@@ -180,6 +181,7 @@
     tranfile2.unmcde = itemunitmeasurefile.unmcde WHERE true ".$xfilter." AND tranfile1.trncde='SAL' AND tranfile1.docnum NOT LIKE '%BOM%' ORDER BY tranfile2.docnum";
     $stmt_main	= $link->prepare($select_db);
     $stmt_main->execute();
+    pdf_export_check($stmt_main->rowCount());
     $xmain_count = 1;
     $previous_docnum = '';
     while($rs_main = $stmt_main->fetch()){   

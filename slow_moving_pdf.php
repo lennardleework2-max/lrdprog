@@ -61,7 +61,7 @@ require "includes/main_header.php";
             document.forms.myforms.target = "_blank";
             document.forms.myforms.method = "post";
             document.forms.myforms.action = "slow_moving_pdf_rep.php";
-            document.forms.myforms.submit();
+            pdf_export(document.forms.myforms);
         }
 
         function exp_xlsx() {
@@ -71,7 +71,7 @@ require "includes/main_header.php";
             document.forms.myforms.target = "_blank";
             document.forms.myforms.method = "post";
             document.forms.myforms.action = "slow_moving_pdf_rep.php";
-            document.forms.myforms.submit();
+            pdf_export(document.forms.myforms);
         }
     </script>
 

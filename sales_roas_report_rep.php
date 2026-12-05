@@ -216,6 +216,7 @@ if (!isset($_SESSION['userdesc']) || !isset($_SESSION['password'])) {
 
 require_once('ezpdfclass/class/class.ezpdf.php');
 require_once __DIR__ . '/resources/func_pdf_logo.php';
+require_once __DIR__ . '/resources/func_pdf_limit.php';
 require_once('vendor/autoload.php');
 
 date_default_timezone_set('Asia/Manila');
@@ -232,6 +233,7 @@ $valid_order_sales = (isset($_POST['valid_order_sales']) && is_array($_POST['val
 $ads_spend = (isset($_POST['ads_spend']) && is_array($_POST['ads_spend'])) ? $_POST['ads_spend'] : array();
 
 $rows = sales_roas_report_build_rows($shop_titles, $online_sales, $ads_credit, $valid_order_sales, $ads_spend);
+pdf_export_check(count($rows));
 $totals = sales_roas_report_totals($rows);
 
 if (isset($_POST['txt_output_type']) && $_POST['txt_output_type'] == 'tab') {

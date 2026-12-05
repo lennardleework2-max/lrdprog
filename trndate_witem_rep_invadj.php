@@ -7,6 +7,7 @@
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
     require_once('resources/stdfunc100.php');
     require_once('vendor/autoload.php');
@@ -169,6 +170,7 @@
     $stmt_combined = $link->prepare($combined_sql);
     $stmt_combined->execute(array($_POST['trncde_hidden']));
     $all_rows = $stmt_combined->fetchAll(PDO::FETCH_ASSOC);
+    pdf_export_check(count($all_rows));
 
     // Group rows by document number
     $grouped_data = array();
@@ -510,6 +512,7 @@
         $stmt_combined = $link->prepare($combined_sql);
         $stmt_combined->execute(array($trncde));
         $all_rows = $stmt_combined->fetchAll(PDO::FETCH_ASSOC);
+        pdf_export_check(count($all_rows));
 
         // Group rows by document number
         $grouped_data = array();

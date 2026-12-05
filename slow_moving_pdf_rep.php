@@ -7,6 +7,7 @@ require_once("resources/connect4.php");
 require_once("resources/lx2.pdodb.php");
 require_once("ezpdfclass/class/class.ezpdf.php");
 require_once __DIR__ . '/resources/func_pdf_logo.php';
+require_once __DIR__ . '/resources/func_pdf_limit.php';
 require_once("resources/func_pdf2tab.php");
 require_once('vendor/autoload.php');
 
@@ -440,6 +441,7 @@ try {
     $slow_moving_stmt = $link->prepare($slow_moving_sql);
     $slow_moving_stmt->execute();
     $slow_moving_items = $slow_moving_stmt->fetchAll(PDO::FETCH_ASSOC);
+    pdf_export_check(count($slow_moving_items));
 
     // Process rows and format dates
     $report_rows = array();

@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF Export Loading (mock-up)</title>
+<link rel="stylesheet" href="../bootstrap/css/bootstrap.min.css">
+<link rel="stylesheet" href="../css/all.min.css">
+<style>
+    body { background: #f4f6f9; }
+    .mock-note { background: #fff8e1; border: 1px dashed #f0b400; border-radius: .5rem; padding: .6rem .9rem; font-size: .85rem; }
+
+    /* ---- export loader (same look as gen_dashboard.php .dashboard-loading) ---- */
+    .pdf-export-loading {
+        display: none;
+        position: fixed;
+        top: 1rem;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(560px, calc(100vw - 2rem));
+        z-index: 2000;
+        background: #ffffff;
+        border: 1px solid rgba(33, 37, 41, 0.1);
+        border-radius: 0.95rem;
+        padding: 0.9rem 1rem;
+        box-shadow: 0 12px 24px rgba(33, 37, 41, 0.12);
+    }
+    .pdf-export-loading.active { display: block; }
+    .pdf-export-loading-label { display: flex; align-items: center; gap: 0.55rem; font-weight: 700; color: #212529; }
+    .pdf-export-loading-percent { margin-left: auto; min-width: 3rem; text-align: right; font-weight: 700; color: #198754; font-size: 0.95rem; }
+    .pdf-export-loading-bar { height: 0.5rem; border-radius: 999px; overflow: hidden; background: #e5e7eb; margin-top: 0.55rem; }
+    .pdf-export-loading-bar span { display: block; width: 0%; height: 100%; background: linear-gradient(90deg, #198754 0%, #20c997 100%); border-radius: 999px; transition: width 0.15s ease-out; }
+    .pdf-export-loading-message { margin-top: 0.5rem; font-size: 0.85rem; color: #6b7280; font-weight: 500; min-height: 1.2em; transition: opacity 0.3s ease; }
+    .pdf-export-loading .pdf-export-done { color: #198754; }
+    .pdf-export-loading .pdf-export-error { color: #b02a37; }
+    .pdf-export-close { margin-left: .5rem; border: 0; background: none; font-size: 1.2rem; line-height: 1; color: #6b7280; }
+</style>
+</head>
+<body>
+
+<!-- export loader: one copy per page, added by js/pdf_export.js in the real build -->
+<div class="pdf-export-loading" id="pdfExportLoading" role="status" aria-live="polite">
+    <div class="pdf-export-loading-label">
+        <i class="fas fa-sync-alt fa-spin" id="pdfExportIcon"></i>
+        <span id="pdfExportTitle">Generating PDF...</span>
+        <span class="pdf-export-loading-percent" id="pdfExportPercent">0%</span>
+        <button type="button" class="pdf-export-close d-none" id="pdfExportClose" aria-label="Close">&times;</button>
+    </div>
+    <div class="pdf-export-loading-bar" id="pdfExportBar"><span id="pdfExportBarFill"></span></div>
+    <div class="pdf-export-loading-message" id="pdfExportMessage"></div>
+    <div class="mt-2 d-none" id="pdfExportOpenWrap">
+        <button type="button" class="btn btn-success btn-sm fw-bold" id="pdfExportOpen"><i class="fas fa-file-pdf me-1"></i> Open PDF</button>
+        <div class="small text-muted mt-1">Your browser blocked the new tab. Allow pop-ups for this site to open PDFs automatically.</div>
+    </div>
+</div>
+
+<div class="container py-4" style="max-width: 760px;">
+
+    <div class="mock-note mb-3">
+        <b>Mock-up only</b> - fake data, nothing is sent to the server. Pick a scenario, then click an export button.
+        <div class="mt-2 d-flex flex-wrap gap-3">
+            <label><input type="radio" name="scenario" value="success" checked> Success</label>
+            <label><input type="radio" name="scenario" value="blocked"> Pop-up blocked</label>
+            <label><input type="radio" name="scenario" value="limit"> Over 15,000 records</label>
+            <label><input type="radio" name="scenario" value="timeout"> Server timeout (503)</label>
+        </div>
+    </div>
+
+    <!-- fake report filter page (same shape as sales_trndate_rep.php) -->
+    <div class="card shadow-sm">
+        <div class="card-header fw-bold bg-white">Sales by Tran. Date</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-6">
+                    <label class="form-label small fw-bold">Date From</label>
+                    <input type="text" class="form-control" value="01/01/2026">
+                </div>
+                <div class="col-6">
+                    <label class="form-label small fw-bold">Date To</label>
+                    <input type="text" class="form-control" value="12/05/2026">
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-bold">Customer</label>
+                    <select class="form-select"><option>-- All --</option><option>RYU Shopee</option></select>
+                </div>
+            </div>
+            <div class="row mt-4">
+                <div class="col-6 d-flex justify-content-center">
+                    <button type="button" class="btn btn-primary export-btn" data-kind="pdf">Export to PDF</button>
+                </div>
+                <div class="col-6 d-flex justify-content-center">
+                    <button type="button" class="btn btn-primary export-btn" data-kind="xls">Export as xls</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    var box = document.getElementById('pdfExportLoading');
+    var icon = document.getElementById('pdfExportIcon');
+    var title = document.getElementById('pdfExportTitle');
+    var percent = document.getElementById('pdfExportPercent');
+    var bar = document.getElementById('pdfExportBar');
+    var fill = document.getElementById('pdfExportBarFill');
+    var message = document.getElementById('pdfExportMessage');
+    var closeBtn = document.getElementById('pdfExportClose');
+    var openWrap = document.getElementById('pdfExportOpenWrap');
+    var openBtn = document.getElementById('pdfExportOpen');
+    var buttons = document.querySelectorAll('.export-btn');
+
+    var messages = ['Gathering the records...', 'Building your file...', 'Large reports can take a minute...', 'Almost ready...', 'Just a little more...'];
+    var progress = 0, progressTimer = null, messageTimer = null, hideTimer = null, readyUrl = null;
+
+    function setProgress(p) {
+        progress = Math.min(100, Math.max(0, p));
+        fill.style.width = progress + '%';
+        percent.textContent = Math.round(progress) + '%';
+    }
+
+    function setButtons(disabled) {
+        buttons.forEach(function (b) { b.disabled = disabled; });
+    }
+
+    // same creeping progress as the dashboard: slows down and waits at 98% until the file arrives
+    function start(kind) {
+        clearInterval(progressTimer); clearInterval(messageTimer); clearTimeout(hideTimer);
+        box.classList.add('active');
+        icon.className = 'fas fa-sync-alt fa-spin';
+        title.textContent = kind === 'pdf' ? 'Generating PDF...' : 'Generating Excel file...';
+        title.className = '';
+        percent.classList.remove('d-none');
+        bar.classList.remove('d-none');
+        closeBtn.classList.add('d-none');
+        openWrap.classList.add('d-none');
+        message.className = 'pdf-export-loading-message';
+        setProgress(0);
+        var i = 0;
+        message.textContent = messages[0];
+        messageTimer = setInterval(function () {
+            i = (i + 1) % messages.length;
+            message.style.opacity = '0';
+            setTimeout(function () { message.textContent = messages[i]; message.style.opacity = '1'; }, 150);
+        }, 3000);
+        progressTimer = setInterval(function () {
+            var step = progress < 20 ? 0.8 : progress < 40 ? 0.6 : progress < 60 ? 0.5 : progress < 75 ? 0.4 : progress < 85 ? 0.3 : progress < 95 ? 0.15 : 0.08;
+            setProgress(Math.min(98, progress + step));
+        }, 100);
+        setButtons(true);
+    }
+
+    function stopTimers() {
+        clearInterval(progressTimer); clearInterval(messageTimer);
+        setButtons(false);
+    }
+
+    function done(text) {
+        stopTimers();
+        setProgress(100);
+        icon.className = 'fas fa-check-circle pdf-export-done';
+        title.textContent = text;
+        title.className = 'pdf-export-done';
+        message.textContent = '';
+        hideTimer = setTimeout(function () { box.classList.remove('active'); }, 3000);
+    }
+
+    function ready_blocked(url) {
+        stopTimers();
+        setProgress(100);
+        readyUrl = url;
+        icon.className = 'fas fa-check-circle pdf-export-done';
+        title.textContent = 'Your PDF is ready';
+        title.className = 'pdf-export-done';
+        message.textContent = '';
+        openWrap.classList.remove('d-none');
+        closeBtn.classList.remove('d-none');
+    }
+
+    function fail(text) {
+        stopTimers();
+        icon.className = 'fas fa-exclamation-circle pdf-export-error';
+        title.textContent = 'Export not generated';
+        title.className = 'pdf-export-error';
+        percent.classList.add('d-none');
+        bar.classList.add('d-none');
+        message.className = 'pdf-export-loading-message pdf-export-error';
+        message.textContent = text;
+        closeBtn.classList.remove('d-none');
+    }
+
+    closeBtn.addEventListener('click', function () { box.classList.remove('active'); });
+    openBtn.addEventListener('click', function () {
+        window.open(readyUrl, '_blank');
+        box.classList.remove('active');
+    });
+
+    buttons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var kind = btn.getAttribute('data-kind');
+            var scenario = document.querySelector('input[name=scenario]:checked').value;
+            start(kind);
+
+            // fake server time; the real build waits for the actual response
+            setTimeout(function () {
+                if (scenario === 'limit') {
+                    fail('Too many records to export (23,412). The limit is 15,000 records. Please add more filters (e.g. a shorter date range) and try again.');
+                    return;
+                }
+                if (scenario === 'timeout') {
+                    fail('The server took too long to respond (HTTP 503). Please add more filters (e.g. a shorter date range) and try again.');
+                    return;
+                }
+                if (kind === 'xls') {
+                    var file = new Blob(['Doc. Num.\tTotal\r\nSAL-00001\t1,287.50\r\n'], { type: 'application/vnd.ms-excel' });
+                    var a = document.createElement('a');
+                    a.href = URL.createObjectURL(file);
+                    a.download = 'sample_report.xls';
+                    document.body.appendChild(a); a.click(); a.remove();
+                    done('Excel file downloaded');
+                    return;
+                }
+                // the real build gets the PDF the same way: fetch it as a file, then open it
+                fetch('pdf_logo_preview_landscape.pdf').then(function (r) { return r.blob(); }).then(function (pdf) {
+                    var url = URL.createObjectURL(pdf);
+                    var tab = scenario === 'blocked' ? null : window.open(url, '_blank');
+                    if (tab) {
+                        done('PDF opened in a new tab');
+                    } else {
+                        ready_blocked(url);
+                    }
+                });
+            }, 4500);
+        });
+    });
+})();
+</script>
+</body>
+</html>

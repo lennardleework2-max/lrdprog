@@ -141,7 +141,7 @@ require "includes/main_header.php";
                 document.forms.myforms.method = "post";
                 document.forms.myforms.action = "stock_card3_rep.php";
                 //document.forms.myforms.action = "var_dump.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
             }
 
             function exp_txt(){
@@ -151,7 +151,7 @@ require "includes/main_header.php";
                 document.forms.myforms.target = "_blank";
                 document.forms.myforms.method = "post";
                 document.forms.myforms.action = "stock_card3_rep.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
             }
 
             $(document).ready(function(){

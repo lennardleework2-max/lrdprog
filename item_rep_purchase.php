@@ -5,6 +5,7 @@
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
     require_once('resources/stdfunc100.php');
 
@@ -88,6 +89,7 @@
     $stmt_items = $link->prepare($select_items);
     $stmt_items->execute();
     $item_rows = $stmt_items->fetchAll(PDO::FETCH_ASSOC);
+    pdf_export_add_rows(count($item_rows));
 
     $detail_sql = "SELECT tranfile2.docnum,
             tranfile2.itmqty,
@@ -118,6 +120,7 @@
     foreach($item_rows as $item_row){
         $stmt_details->execute(array($item_row['itmcde'], $purchase_trncde));
         $detail_rows = $stmt_details->fetchAll(PDO::FETCH_ASSOC);
+        pdf_export_add_rows(count($detail_rows));
         if(empty($detail_rows)){
             continue;
         }

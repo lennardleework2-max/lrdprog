@@ -511,7 +511,7 @@ $current_datetime = date("Y-m-d H:i:s");
         document.forms.myforms.target = "_blank";
         document.forms.myforms.method = "post";
         document.forms.myforms.action = "mf_item_newpriceupload_pdf.php";
-        document.forms.myforms.submit();
+        pdf_export(document.forms.myforms);
     }
 
     function escapeHtml(text){

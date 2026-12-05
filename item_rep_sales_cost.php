@@ -7,6 +7,7 @@
 	require_once("resources/lx2.pdodb.php");
 	require_once('ezpdfclass/class/class.ezpdf.php');
 	require_once __DIR__ . '/resources/func_pdf_logo.php';
+	require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
     require_once('resources/stdfunc100.php');
 
@@ -94,6 +95,7 @@
     $stmt_main	= $link->prepare($select_db);
     $stmt_main->execute();
     $item_rows = $stmt_main->fetchAll(PDO::FETCH_ASSOC);
+    pdf_export_add_rows(count($item_rows));
 
     $cost_cache = array();
     $pur_cost_cache = array(); // "itmcde|unmcde" => latest purchase untprc
@@ -162,6 +164,7 @@
             ORDER BY tranfile2.itmcde ASC, tranfile1.trndte ASC, tranfile2.recid ASC";
         $stmt_detail = $link->prepare($detail_query);
         $stmt_detail->execute($params);
+        pdf_export_add_rows($stmt_detail->rowCount());
 
         while($detail_row = $stmt_detail->fetch(PDO::FETCH_ASSOC)){
             $itmcde = $detail_row['itmcde'];

@@ -6,6 +6,7 @@ require_once("resources/connect4.php");
 require_once("resources/lx2.pdodb.php");
 require_once('ezpdfclass/class/class.ezpdf.php');
 require_once __DIR__ . '/resources/func_pdf_logo.php';
+require_once __DIR__ . '/resources/func_pdf_limit.php';
 require_once('resources/func_pdf2tab.php');
 require_once('resources/func_item_cost.php');
 require_once('vendor/autoload.php');
@@ -247,6 +248,7 @@ ORDER BY " . $sort_field_sql . " " . $sort_order . ", base.itmdsc ASC";
 $stmt_main = $link->prepare($select_db);
 $stmt_main->execute();
 $report_rows = $stmt_main->fetchAll();
+pdf_export_check(count($report_rows));
 
 // Cost follows the Sales Costing rule (resources/func_item_cost.php); fallback purchase UOM = pcs
 list($cost_cache, $pur_cost_cache) = get_item_cost_caches($link, array_column($report_rows, 'itmcde'));

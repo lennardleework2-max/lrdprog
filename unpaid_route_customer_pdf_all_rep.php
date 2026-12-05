@@ -7,6 +7,7 @@ require_once("resources/connect4.php");
 require_once("resources/lx2.pdodb.php");
 require_once("ezpdfclass/class/class.ezpdf.php");
 require_once __DIR__ . '/resources/func_pdf_logo.php';
+require_once __DIR__ . '/resources/func_pdf_limit.php';
 require_once("resources/func_pdf2tab.php");
 
 date_default_timezone_set('Asia/Manila');
@@ -510,6 +511,7 @@ try {
                     ORDER BY mf_routes.route_desc ASC, tranfile1.route_id ASC, tranfile1.buyer_id ASC, tranfile1.trndte ASC, tranfile1.ordernum ASC, tranfile1.docnum ASC";
     $stmt_data = $link->prepare($select_data);
     $stmt_data->execute($select_params);
+    pdf_export_check($stmt_data->rowCount());
 
     $rows_by_route = array();
     $route_totals = array();

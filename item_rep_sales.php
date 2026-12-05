@@ -7,6 +7,7 @@
 	require_once("resources/lx2.pdodb.php");
 	require_once('ezpdfclass/class/class.ezpdf.php');
 	require_once __DIR__ . '/resources/func_pdf_logo.php';
+	require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
     require_once('vendor/autoload.php');
 
@@ -548,6 +549,7 @@
         $stmt_all = $link->prepare($select_all);
         $stmt_all->execute();
         $all_rows = $stmt_all->fetchAll(PDO::FETCH_ASSOC);
+        pdf_export_check(count($all_rows));
 
         // Group data by item code
         foreach($all_rows as $row) {

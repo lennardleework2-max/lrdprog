@@ -452,7 +452,7 @@ $trncde = "SAL";
 
                     //document.forms.myforms.action = "var_dump.php";
 
-                    document.forms.myforms.submit();
+                    pdf_export(document.forms.myforms);
                 }else{
                     alert("Select a buyer first");
                 }
@@ -476,7 +476,7 @@ $trncde = "SAL";
 
                 document.forms.myforms.action = "sales_salesman_pdf.php";
 
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
 
             }
 

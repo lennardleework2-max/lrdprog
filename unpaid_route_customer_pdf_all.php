@@ -180,7 +180,7 @@ $trncde = "SAL";
                 document.forms.myforms.target = "_blank";
                 document.forms.myforms.method = "post";
                 document.forms.myforms.action = "unpaid_route_customer_pdf_all_rep.php";
-                document.forms.myforms.submit();
+                pdf_export(document.forms.myforms);
 
             }
 

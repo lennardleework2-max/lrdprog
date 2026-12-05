@@ -4,6 +4,9 @@
         <!-- BOOSTRAP JS -->
         <script src="bootstrap/js/bootstrap.bundle.min.js"></script>
 
+        <!-- PDF / xls exports with a loading box on this page (pdf_export(form)) -->
+        <script src="js/pdf_export.js?v=1"></script>
+
         <!-- CUSTOM SCRIPTS -->
         <script>
 

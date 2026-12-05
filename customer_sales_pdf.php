@@ -112,7 +112,7 @@ $trncde = "SAL";
             document.forms.myforms.target = "_blank";
             document.forms.myforms.method = "post";
             set_report_action();
-            document.forms.myforms.submit();
+            pdf_export(document.forms.myforms);
         }
 
         function exp_xlsx() {
@@ -122,7 +122,7 @@ $trncde = "SAL";
             document.forms.myforms.target = "_blank";
             document.forms.myforms.method = "post";
             set_report_action();
-            document.forms.myforms.submit();
+            pdf_export(document.forms.myforms);
         }
     </script>
 

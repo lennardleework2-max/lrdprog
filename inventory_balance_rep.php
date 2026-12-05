@@ -7,6 +7,7 @@
 	require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
     require_once __DIR__ . '/resources/func_pdf_logo.php';
+    require_once __DIR__ . '/resources/func_pdf_limit.php';
     require_once('resources/func_pdf2tab.php');
 
     function normalize_inventory_item_codes($items) {
@@ -352,6 +353,7 @@
 
     // Fetch all rows first to handle end-of-group logic
     $all_rows = $stmt_main->fetchAll(PDO::FETCH_ASSOC);
+    pdf_export_check(count($all_rows));
     $row_count = count($all_rows);
 
     for($row_index = 0; $row_index < $row_count; $row_index++){
@@ -682,6 +684,7 @@
         $grand_total_pcs = 0;
 
         $all_rows = $stmt_main->fetchAll(PDO::FETCH_ASSOC);
+        pdf_export_check(count($all_rows));
         $row_count = count($all_rows);
 
         for($row_index = 0; $row_index < $row_count; $row_index++){
