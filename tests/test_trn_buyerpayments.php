@@ -663,5 +663,61 @@ check('PDF: 150 records + 100 payments go over several pages', preg_match('/Page
 check('PDF: logo embedded', strpos($bytes, '/DCTDecode') !== false);
 file_put_contents(sys_get_temp_dir() . '/bb_test_statement.pdf', $bytes);
 
+/* ---------------- speed fixes: buyer names without a JOIN, SQL shop summary, debug hook ---------------- */
+$lb = new PDO('sqlite::memory:');
+$lb->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$lb->exec("CREATE TABLE tranfile1 (docnum TEXT, trncde TEXT, ordernum TEXT, trndte TEXT, buyer_id TEXT, trntot REAL, paydate TEXT, paydetails TEXT, cuscde TEXT)");
+$lb->exec("CREATE TABLE mf_buyers (buyer_id TEXT COLLATE NOCASE, buyer_name TEXT)");     // case-insensitive, like MySQL utf8_general_ci
+$lb->exec("INSERT INTO mf_buyers VALUES ('JUAN','Juan Store'), ('JUAN','Juan Store (duplicate row)'), ('00123','Zero Lead'), ('123','Numeric Id')");
+$lb->exec("INSERT INTO tranfile1 VALUES
+    ('S-1','SAL','O-1','2026-10-01','juan',100,NULL,'','B1'),
+    ('S-2','SAL','O-2','2026-10-02','00123',200,NULL,'','B1'),
+    ('S-3','SAL','O-3','2026-10-03','123',300,NULL,'','B1'),
+    ('S-4','SAL','O-4','2026-10-04','GONE',400,NULL,'','B1'),
+    ('S-5','SAL','O-5','2026-10-05',NULL,500,NULL,'','B1'),
+    ('S-6','SAL','O-6','2026-10-06','JUAN',600,NULL,'','B1')");
+$plain = bp_customer_sales($lb, 'B1');
+check('Sales without buyer names: all 6, no buyer_name looked up', count($plain) === 6 && !isset($plain[0]['buyer_name']));
+$with = bp_customer_sales($lb, 'B1', true);
+$named = array_column($with, 'buyer_name', 'docnum');
+check('Buyer names: a duplicate buyer row does not duplicate a sale', count($with) === 6);
+check('Buyer names: found ignoring case (juan / JUAN -> Juan Store)', $named['S-1'] === 'Juan Store' && $named['S-6'] === 'Juan Store', json_encode($named));
+check('Buyer names: number-like ids match as text (00123 is not 123)', $named['S-2'] === 'Zero Lead' && $named['S-3'] === 'Numeric Id', json_encode($named));
+check('Buyer names: unknown or missing buyer -> empty name', $named['S-4'] === '' && $named['S-5'] === '');
+$lb->beginTransaction();
+$ib = $lb->prepare("INSERT INTO mf_buyers VALUES (?, ?)");
+$is = $lb->prepare("INSERT INTO tranfile1 VALUES (?, 'SAL', ?, '2026-11-01', ?, 10, NULL, '', 'B2')");
+for ($i = 0; $i < 1200; $i++) {
+    $ib->execute(array('BY' . $i, 'Buyer ' . $i));
+    $is->execute(array('S2-' . $i, 'O2-' . $i, 'BY' . $i));
+}
+$lb->commit();
+$t0 = microtime(true);
+$many = bp_customer_sales($lb, 'B2', true);
+$ms = (microtime(true) - $t0) * 1000;
+check('Buyer names: 1,200 buyers (looked up 500 at a time) all found (' . round($ms) . 'ms)',
+      count($many) === 1200 && count(array_filter(array_column($many, 'buyer_name'))) === 1200 && $many[1199]['buyer_name'] === 'Buyer 1199');
+
+// SQL summary (History pop-up / Add Payment) = the PHP summary built from every row
+$ls = fresh_db();
+pay($ls, 'S1', array('pay_date' => '2026-11-01', 'amount' => '1,000', 'method' => 'CASH'));
+pay($ls, 'S1', array('pay_date' => '2026-11-03', 'amount' => '500', 'method' => 'GCASH', 'reference_no' => 'G1'));
+pay($ls, 'S1', array('pay_date' => '2026-11-02', 'amount' => '2,000', 'method' => 'CHEQUE', 'bank_name' => 'BDO', 'cheque_no' => '1', 'cheque_date' => '2026-11-02', 'status' => 'HOLD'));
+pay($ls, 'S1', array('pay_date' => '2026-11-04', 'amount' => '700', 'method' => 'CHEQUE', 'bank_name' => 'BPI', 'cheque_no' => '2', 'cheque_date' => '2026-11-04', 'status' => 'CLEARED', 'status_date' => '2026-11-10'));
+pay($ls, 'S1', array('pay_date' => '2026-11-05', 'amount' => '300', 'method' => 'CHEQUE', 'bank_name' => 'BPI', 'cheque_no' => '3', 'cheque_date' => '2026-11-05', 'status' => 'BOUNCED', 'status_date' => '2026-11-06'));
+pay($ls, 'S1', array('pay_date' => '2026-11-06', 'amount' => '250', 'method' => 'RETURN'));
+foreach (array('S1', 'S2', 'S4') as $shop) {
+    $sql = bp_customer_summary($ls, $shop);
+    $php = summary($ls, $shop);
+    ksort($sql['summary']);
+    ksort($php);
+    check("SQL summary of $shop = PHP summary", $sql['summary'] == $php && $sql['payment_count'] === count(bp_customer_payments($ls, $shop)),
+          json_encode(array('sql' => $sql['summary'], 'php' => $php)));
+}
+
+ob_start();
+bp_dbg('only logs inside trn_buyerpayments_ajax.php');
+check('Debug hook does nothing outside the ajax file', ob_get_clean() === '' && !function_exists('bpa_dbg'));
+
 echo $failures ? "\n$failures FAILED\n" : "\nALL PASSED\n";
 exit($failures ? 1 : 0);

@@ -1,16 +1,48 @@
 <?php
+/* BEAVER debug logs: time of every step -> bp_debug.log (next to this file) and "_dbg" in every JSON reply.
+   Keep until the live slowness is confirmed fixed and the user says to remove them. Never logs amounts or passwords. */
+date_default_timezone_set('Asia/Manila');
+$bpa_t0 = microtime(true);
+$bpa_steps = array();
+define('BPA_LOG', __DIR__ . '/bp_debug.log');
+define('BPA_REQ', substr(uniqid(), -6));
+function bpa_dbg($msg)
+{
+    global $bpa_t0, $bpa_steps;
+    $ms = (int)round((microtime(true) - $bpa_t0) * 1000);
+    $bpa_steps[] = '+' . $ms . 'ms ' . $msg;
+    @file_put_contents(BPA_LOG, date('Y-m-d H:i:s') . ' [' . BPA_REQ . '] +' . $ms . 'ms ' . $msg . "\n", FILE_APPEND | LOCK_EX);
+}
+function bpa_dbg_post($key)
+{
+    return isset($_POST[$key]) ? preg_replace('/[^A-Za-z0-9_\-]/', '', substr((string)$_POST[$key], 0, 30)) : '';
+}
+if (@filesize(BPA_LOG) > 2000000) {
+    @unlink(BPA_LOG);
+}
+register_shutdown_function(function () {
+    $e = error_get_last();
+    $fatal = $e && in_array($e['type'], array(E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR), true);
+    bpa_dbg('END peak_mem=' . round(memory_get_peak_usage(true) / 1048576, 1) . 'MB' .
+            ($fatal ? ' FATAL: ' . $e['message'] . ' (line ' . $e['line'] . ')' : ''));
+});
+bpa_dbg('ARRIVE action=' . bpa_dbg_post('event_action') . ' cuscde=' . bpa_dbg_post('cuscde') . ' recid=' . bpa_dbg_post('recid'));
+
 session_start();
+bpa_dbg('session started');
 
 require_once("resources/db_init.php");
 require_once("resources/connect4.php");
 require_once("resources/lx2.pdodb.php");
 require_once("trn_buyerpayments_lib.php");
+bpa_dbg('db connected');
 
-date_default_timezone_set('Asia/Manila');
 header('Content-Type: application/json; charset=utf-8');
 
 function bpa_respond($payload)
 {
+    bpa_dbg('respond');
+    $payload['_dbg'] = $GLOBALS['bpa_steps'];
     echo json_encode($payload);
     exit;
 }
@@ -41,6 +73,9 @@ function bpa_post_list($key)
 if (!isset($_SESSION['userdesc']) || !isset($_SESSION['usercode'])) {
     bpa_fail('Your session has expired. Please log in again.');
 }
+// Only reads the session from here on: unlock it so this shop's other requests (and other tabs) never wait for this one
+session_write_close();
+bpa_dbg('session released');
 
 function bpa_log($link, $activity, $remarks)
 {
@@ -73,8 +108,18 @@ function bpa_payment_out($p)
     );
 }
 
+// one page of a customer's payments (History tab), newest first, filtered / searched
+function bpa_payments_page($link, $cuscde)
+{
+    $page = bp_payment_page(bp_customer_payments($link, $cuscde), bpa_post('filter', 'All'), bpa_post('q'),
+                            (int)bpa_post('pageno', '1'), bpa_post('page_action', 'first_p'));
+    $page['rows'] = array_map('bpa_payment_out', $page['rows']);
+    return array('status' => 1) + $page;
+}
+
 try {
     $perm = bp_page_permissions($link, 'trn_buyerpayments.php');
+    bpa_dbg('permissions checked');
     if ($perm['view'] !== 1) {
         bpa_fail('You do not have access to Shop Payments.');
     }
@@ -87,8 +132,10 @@ try {
         $page_action = bpa_post('page_action', 'same');
         $data = bp_fetch_customers($link, bpa_post('search'), bpa_post('status', 'All'), bpa_post('sort', 'outstanding'),
                                (int)bpa_post('pageno', '1'), $page_action);
+        bpa_dbg('list: page rows=' . count($data['rows']) . ' of ' . $data['totalrec']);
         // totals scan every RYU customer: only recompute on load / search / after a change, not on every page click
         $data['totals'] = in_array($page_action, array('first_p', 'search', 'same'), true) ? bp_fetch_totals($link) : null;
+        bpa_dbg('list: totals done');
         bpa_respond(array('status' => 1) + $data);
     }
 
@@ -97,25 +144,26 @@ try {
         bpa_respond(array('status' => 1, 'rows' => bp_search_customers($link, bpa_post('q'))));
     }
 
-    // one customer: summary only (payments and sales records are loaded page by page with 'payments' / 'drs')
+    // one customer: summary (SQL totals). with_payments=1 (History pop-up) also sends the first Payments page, in the same request.
+    // Sales records are loaded page by page with 'drs', only when that tab is open.
     if ($action === 'customer') {
         $cuscde = bpa_post('cuscde');
         $name = bp_customer_name($link, $cuscde);
         if ($name === null) {
             bpa_fail('Shop not found.');
         }
-        $payments = bp_customer_payments($link, $cuscde);
-        bpa_respond(array('status' => 1, 'cuscde' => $cuscde, 'cusdsc' => $name,
-            'summary' => bp_summarize(bp_customer_sales($link, $cuscde), $payments),
-            'payment_count' => count($payments)));
+        $summary = bp_customer_summary($link, $cuscde);
+        bpa_dbg('customer: summary dr_count=' . $summary['summary']['dr_count'] . ' payments=' . $summary['payment_count']);
+        $out = array('status' => 1, 'cuscde' => $cuscde, 'cusdsc' => $name,
+                     'summary' => $summary['summary'], 'payment_count' => $summary['payment_count']);
+        if (bpa_post('with_payments') === '1') {
+            $out['pays'] = bpa_payments_page($link, $cuscde);
+        }
+        bpa_respond($out);
     }
 
-    // one page of a customer's payments (History tab), newest first, filtered / searched
     if ($action === 'payments') {
-        $page = bp_payment_page(bp_customer_payments($link, bpa_post('cuscde')), bpa_post('filter', 'All'), bpa_post('q'),
-                                (int)bpa_post('pageno', '1'), bpa_post('page_action', 'first_p'));
-        $page['rows'] = array_map('bpa_payment_out', $page['rows']);
-        bpa_respond(array('status' => 1) + $page);
+        bpa_respond(bpa_payments_page($link, bpa_post('cuscde')));
     }
 
     // Sales records tab: one page of a customer's sales records; Paid rows can be ticked to set them Unpaid / Void
@@ -132,8 +180,10 @@ try {
         }
         unset($r);
         $tickable = function ($r) { return $r['state'] === 'paid'; };
-        bpa_respond(array('status' => 1) + bp_dr_page($rows, bpa_post('filter', 'auto'), bpa_post('q'),
-                                                      (int)bpa_post('pageno', '1'), bpa_post('page_action', 'first_p'), BP_PAGE_SIZE, $tickable));
+        $page = bp_dr_page($rows, bpa_post('filter', 'auto'), bpa_post('q'),
+                           (int)bpa_post('pageno', '1'), bpa_post('page_action', 'first_p'), BP_PAGE_SIZE, $tickable);
+        bpa_dbg('drs: page built, sel_ids=' . count($page['sel_ids']));
+        bpa_respond(array('status' => 1) + $page);
     }
 
     // Add/Edit Payment form: the shop's sales records to tick (recid = payment being edited, its records come back ticked)
@@ -150,8 +200,10 @@ try {
         if (bp_customer_name($link, $cuscde) === null) {
             bpa_fail('Shop not found.');
         }
-        bpa_respond(array('status' => 1) + bp_payment_records($link, $cuscde, $edit_recid, 10, (int)bpa_post('pv_pageno', '1'),
-                                                               bpa_post('pv_page_action', 'first_p'), bpa_post('pv_filter', 'auto'), bpa_post('pv_q')));
+        $page = bp_payment_records($link, $cuscde, $edit_recid, 10, (int)bpa_post('pv_pageno', '1'),
+                                   bpa_post('pv_page_action', 'first_p'), bpa_post('pv_filter', 'auto'), bpa_post('pv_q'));
+        bpa_dbg('records: page built, sel_ids=' . count($page['sel_ids']));
+        bpa_respond(array('status' => 1) + $page);
     }
 
     // Sales records tab: set ticked Paid records back to Unpaid, or Void the mark
@@ -200,6 +252,7 @@ try {
         }
 
         $res = bp_validate_payment($link, $_POST, $today, $existing);
+        bpa_dbg('save: validated, ticked docnums=' . count(bpa_post_list('docnums')));
         if ($res['errors']) {
             bpa_fail('Please check the highlighted fields.', array('errors' => $res['errors']));
         }
@@ -217,6 +270,7 @@ try {
             }
             throw $ex;
         }
+        bpa_dbg('save: saved #' . $new_id . ', ticked=' . count($links['ticked']) . ' unticked=' . count($links['unticked']));
         $saved = bp_fetch_payment($link, $new_id);
         $marked = ($links['ticked'] ? '; marked paid: ' . implode(', ', $links['ticked']) : '')
                 . ($links['unticked'] ? '; set back to unpaid: ' . implode(', ', $links['unticked']) : '');
@@ -276,5 +330,6 @@ try {
         $link->rollBack();
     }
     error_log('trn_buyerpayments_ajax: ' . $e->getMessage());
+    bpa_dbg('EXCEPTION ' . preg_replace('/\s+/', ' ', substr($e->getMessage(), 0, 300)));
     bpa_fail('Something went wrong. Nothing was saved. Please try again.');
 }

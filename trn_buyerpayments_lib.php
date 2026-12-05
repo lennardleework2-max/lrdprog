@@ -161,22 +161,113 @@ function bp_buyer_payments($link, $buyer_id)
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
-// a customer's sales: SAL records with that cuscde
-function bp_customer_sales($link, $cuscde)
+// step timing for trn_buyerpayments_ajax.php's debug log (bpa_dbg); does nothing anywhere else (tests, PDF)
+function bp_dbg($msg)
 {
-    $stmt = $link->prepare("SELECT t.docnum, t.trndte, COALESCE(t.trntot, 0) AS trntot, t.paydate, COALESCE(t.paydetails, '') AS paydetails, t.ordernum,
-                                   COALESCE(b.buyer_name, '') AS buyer_name
-                            FROM tranfile1 t LEFT JOIN mf_buyers b ON b.buyer_id = t.buyer_id
-                            WHERE t.trncde = 'SAL' AND t.cuscde = ?");
+    if (function_exists('bpa_dbg')) {
+        bpa_dbg($msg);
+    }
+}
+
+// a customer's sales: SAL records with that cuscde. $with_buyer_names: add buyer_name (only the Add Payment list shows / searches it)
+function bp_customer_sales($link, $cuscde, $with_buyer_names = false)
+{
+    $stmt = $link->prepare("SELECT docnum, trndte, COALESCE(trntot, 0) AS trntot, paydate, COALESCE(paydetails, '') AS paydetails, ordernum, buyer_id
+                            FROM tranfile1 WHERE trncde = 'SAL' AND cuscde = ?");
     $stmt->execute(array($cuscde));
-    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $sales = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    bp_dbg('sales rows=' . count($sales));
+    return $with_buyer_names ? bp_add_buyer_names($link, $sales) : $sales;
+}
+
+/**
+ * Sets buyer_name on each sale ('' when unknown). Looks the names up 500 buyer ids at a time instead of a JOIN:
+ * a JOIN on mf_buyers.buyer_id without an index re-reads mf_buyers for every sale, which timed out on live.
+ * Matching ignores case and trailing spaces, like MySQL's comparison did.
+ */
+function bp_add_buyer_names($link, $sales)
+{
+    $key = function ($id) { return strtolower(rtrim((string)$id)); };
+    $ids = array();
+    foreach ($sales as $s) {
+        if (isset($s['buyer_id']) && trim((string)$s['buyer_id']) !== '') {
+            $ids[$key($s['buyer_id'])] = (string)$s['buyer_id'];
+        }
+    }
+    $names = array();
+    foreach (array_chunk(array_values($ids), 500) as $chunk) {
+        $stmt = $link->prepare("SELECT buyer_id, buyer_name FROM mf_buyers WHERE buyer_id IN (" . implode(', ', array_fill(0, count($chunk), '?')) . ")");
+        $stmt->execute($chunk);
+        while ($r = $stmt->fetch(PDO::FETCH_NUM)) {
+            if (!isset($names[$key($r[0])])) {
+                $names[$key($r[0])] = (string)$r[1];
+            }
+        }
+    }
+    foreach ($sales as &$s) {
+        $k = isset($s['buyer_id']) ? $key($s['buyer_id']) : '';
+        $s['buyer_name'] = isset($names[$k]) ? $names[$k] : '';
+    }
+    unset($s);
+    bp_dbg('buyer names: ' . count($ids) . ' buyers');
+    return $sales;
 }
 
 function bp_customer_payments($link, $cuscde)
 {
     $stmt = $link->prepare("SELECT * FROM customer_payment WHERE cuscde = ? ORDER BY pay_date DESC, recid DESC");
     $stmt->execute(array($cuscde));
-    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    bp_dbg('payments rows=' . count($rows));
+    return $rows;
+}
+
+/**
+ * Aggregate a shop summary in SQL.  The History modal only needs totals here;
+ * loading every sale and payment row made large shops time out before the
+ * separately paged History/Sales requests could even start.
+ */
+function bp_customer_summary($link, $cuscde)
+{
+    $stmt = $link->prepare("SELECT COALESCE(SUM(COALESCE(trntot, 0)), 0) AS sales, COUNT(*) AS dr_count
+                            FROM tranfile1 WHERE trncde = 'SAL' AND cuscde = ?");
+    $stmt->execute(array($cuscde));
+    $sale = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    $stmt = $link->prepare("SELECT COUNT(*) AS payment_count,
+                                   COALESCE(SUM(CASE WHEN status IN ('RECEIVED','CLEARED') AND method <> 'RETURN' THEN amount ELSE 0 END), 0) AS collected,
+                                   COALESCE(SUM(CASE WHEN status = 'RECEIVED' AND method = 'RETURN' THEN amount ELSE 0 END), 0) AS sales_returns,
+                                   COALESCE(SUM(CASE WHEN status IN ('HOLD','FOR_DEPOSIT') THEN amount ELSE 0 END), 0) AS on_hand,
+                                   COALESCE(SUM(CASE WHEN status IN ('BOUNCED','CLOSED_ACCOUNT') THEN amount ELSE 0 END), 0) AS returned,
+                                   SUM(CASE WHEN status IN ('RECEIVED','CLEARED') AND method <> 'RETURN' THEN 1 ELSE 0 END) AS collected_count,
+                                   SUM(CASE WHEN status = 'RECEIVED' AND method = 'RETURN' THEN 1 ELSE 0 END) AS sales_returns_count,
+                                   SUM(CASE WHEN status IN ('HOLD','FOR_DEPOSIT') THEN 1 ELSE 0 END) AS on_hand_count,
+                                   SUM(CASE WHEN status IN ('BOUNCED','CLOSED_ACCOUNT') THEN 1 ELSE 0 END) AS returned_count,
+                                   MAX(CASE WHEN status IN ('RECEIVED','CLEARED') AND method <> 'RETURN'
+                                            THEN pay_date ELSE NULL END) AS last_collection
+                            FROM customer_payment WHERE cuscde = ?");
+    $stmt->execute(array($cuscde));
+    $pay = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    $sales = bp_money($sale['sales']);
+    $returns = bp_money($pay['sales_returns']);
+    $collected = bp_money($pay['collected']);
+    $outstanding = bp_money($sales - $returns - $collected);
+    return array(
+        'summary' => array(
+            'sales' => $sales, 'paid_outside' => 0.0, 'payments_collected' => $collected,
+            'collected' => $collected, 'on_hand' => bp_money($pay['on_hand']),
+            'returned' => bp_money($pay['returned']), 'sales_returns' => $returns,
+            'dr_count' => (int)$sale['dr_count'], 'collected_count' => (int)$pay['collected_count'],
+            'on_hand_count' => (int)$pay['on_hand_count'], 'returned_count' => (int)$pay['returned_count'],
+            'sales_returns_count' => (int)$pay['sales_returns_count'],
+            'last_collection' => (string)$pay['last_collection'], 'outstanding' => $outstanding,
+            'net' => bp_money($outstanding - (float)$pay['on_hand']),
+            'credit' => $outstanding < -BP_EPS ? -$outstanding : 0.0,
+            'status' => bp_status_label($sales - $returns, $collected),
+        ),
+        'payment_count' => (int)$pay['payment_count'],
+    );
 }
 
 function bp_fetch_payment($link, $recid)
@@ -209,6 +300,7 @@ function bp_customer_marks($link, $cuscde)
     while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $out[$r['docnum']] = array('status' => $r['status'], 'payment_recid' => (int)$r['payment_recid']);
     }
+    bp_dbg('marks rows=' . count($out));
     return $out;
 }
 
@@ -1058,7 +1150,7 @@ function bp_update($link, $rec, $recid)
  */
 function bp_payment_records($link, $cuscde, $payment_recid = 0, $limit = 10, $pageno = 1, $page_action = 'first_p', $filter = 'auto', $q = '')
 {
-    $rows = bp_record_rows(bp_customer_sales($link, $cuscde), bp_customer_marks($link, $cuscde), $payment_recid);
+    $rows = bp_record_rows(bp_customer_sales($link, $cuscde, true), bp_customer_marks($link, $cuscde), $payment_recid);
     $ticked = array();
     $open_count = 0;
     $open_owed = 0.0;

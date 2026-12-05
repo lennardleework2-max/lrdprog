@@ -364,13 +364,30 @@ $(function () {
     function mdy(iso) { return iso ? iso.slice(5, 7) + '/' + iso.slice(8, 10) + '/' + iso.slice(0, 4) : '-'; }
     function today() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
     function badge(key, label) { return '<span class="bp_badge s-' + esc(key) + '"><i class="bi ' + (BADGE_ICON[key] || 'bi-dot') + '" aria-hidden="true"></i>' + esc(label || key) + '</span>'; }
-    function post(data) { return $.ajax({ url: URL, type: 'post', dataType: 'json', data: data }); }
+    // BEAVER debug logs: every request in the console with its time and the server's step times (_dbg). Keep until told to remove.
+    var reqNo = 0;
+    function post(data) {
+        var n = ++reqNo, t0 = Date.now();
+        var act = typeof data === 'string' ? ((data.match(/(?:^|&)event_action=([^&]*)/) || [])[1] || '?') : data.event_action;
+        console.log('[BP] #' + n + ' -> ' + act + (data.cuscde ? ' ' + data.cuscde : ''));
+        return $.ajax({ url: URL, type: 'post', dataType: 'json', data: data })
+            .done(function (r) { console.log('[BP] #' + n + ' <- ' + act + ' ' + (Date.now() - t0) + 'ms', r && r._dbg ? r._dbg.join(' | ') : ''); })
+            .fail(function (x, st, err) {
+                console.log('[BP] #' + n + ' FAIL ' + act + ' status=' + x.status + ' ' + st + (err ? ' ' + err : '') + ' after ' + (Date.now() - t0) + 'ms',
+                            String(x.responseText || '').slice(0, 500));
+            });
+    }
     function toast(msg, err) {
         var el = $('<div class="bp_toast"></div>').toggleClass('err', !!err).text(msg);
         $('#bp_toasts').append(el);
         setTimeout(function () { el.css('opacity', 0); setTimeout(function () { el.remove(); }, 250); }, 3500);
     }
-    function netFail() { toast('Could not reach the server. Please check your connection and try again.', true); }
+    // says what failed: no reply at all (connection / time-out) vs a server error vs a broken reply
+    function netFail(x, st) {
+        toast(x && x.status >= 400 ? 'The server had an error (HTTP ' + x.status + '). Please try again.'
+            : st === 'parsererror' ? 'The server sent an unexpected reply. Please try again.'
+            : 'Could not reach the server (no reply / timed out). Please check your connection and try again.', true);
+    }
 
     // Bootstrap 5.0 ignores show() during a hide transition; queue it instead
     function bsSafe(el, inst, kind) {
@@ -454,35 +471,45 @@ $(function () {
                  .on('click', '[data-hist]', function (e) { e.stopPropagation(); openShop($(this).data('hist')); });
 
     /* ------------------------------------------------ shop pop-up (balances + sales records / Payments tabs) */
+    // one request: summary + first Payments page (Sales records load only when their tab is opened)
     function openShop(id) {
+        state.dr = { filter: 'auto', q: '', ticked: {} };
+        state.py = { filter: 'All', q: '' };
+        $('#bp_dr_q, #bp_py_q').val('');
         loadShop(id, function () {
             bootstrap.Tab.getOrCreateInstance(document.getElementById('bp_tab_pays')).show();
-            state.dr = { filter: 'auto', q: '', ticked: {} };
-            state.py = { filter: 'All', q: '' };
-            $('#bp_dr_q, #bp_py_q').val('');
-            loadPays('first_p');
-            loadDrs('first_p');
             bmodal.show();
-        });
+        }, 'first_p');
     }
 
+    // Do not run the heavier Sales Records query while the Payments tab is
+    // visible. Load it only if the user actually opens that tab.
+    $('#bp_tab_drs').on('shown.bs.tab', function () {
+        if (state.current) loadDrs('first_p');
+    });
+    function drsOpen() { return $('#bp_tab_drs').hasClass('active'); }
+
     /* Payments tab: 10 per page from the server, newest first, filter + search */
+    function pysParams(pageAction) {
+        return { filter: state.py.filter, q: state.py.q, pageno: $('#bp_py_pageno').val() || 1, page_action: pageAction };
+    }
     function loadPays(pageAction) {
-        var id = state.current, seq = state.pySeq = (state.pySeq || 0) + 1;
-        post({ event_action: 'payments', cuscde: id, filter: state.py.filter, q: state.py.q,
-               pageno: $('#bp_py_pageno').val() || 1, page_action: pageAction }).done(function (r) {
-            if (!r.status || seq !== state.pySeq) return;
-            state.py.filter = r.filter;
-            $('#bp_py_seg').html(['All', 'Collected', 'On hand', 'Returned', 'Sales Returns'].map(function (f) {
-                return '<button type="button" data-pyf="' + f + '" aria-pressed="' + (r.filter === f) + '">' + f + '<span class="cnt">' + r.counts[f] + '</span></button>';
-            }).join(''));
-            $('#bp_b_pays').html(r.rows.length ? r.rows.map(payRow).join('') :
-                '<tr><td colspan="6"><div class="bp_empty">' + (r.counts.All ? 'No payments match.' : 'No payments recorded yet.') + '</div></td></tr>');
-            $('#bp_py_foot').html(r.totalrec ? '<tr><td colspan="3" class="r">TOTAL (' + r.totalrec + ' payment' + (r.totalrec === 1 ? '' : 's') + ')</td><td class="r amt">' + amt(r.total_amount) + '</td><td colspan="2"></td></tr>' : '');
-            $('#bp_py_pageno').val(r.maxpage ? r.xpageno : 0);
-            $('.bp_py_pager').toggle(r.maxpage > 1);
-            $('#bp_py_info').text(r.totalrec ? 'Showing ' + (r.offset + 1) + '-' + (r.offset + r.rows.length) + ' of ' + r.totalrec + ', newest first.' : '');
+        var seq = state.pySeq = (state.pySeq || 0) + 1;
+        post($.extend({ event_action: 'payments', cuscde: state.current }, pysParams(pageAction))).done(function (r) {
+            if (r.status && seq === state.pySeq) renderPays(r);
         }).fail(netFail);
+    }
+    function renderPays(r) {
+        state.py.filter = r.filter;
+        $('#bp_py_seg').html(['All', 'Collected', 'On hand', 'Returned', 'Sales Returns'].map(function (f) {
+            return '<button type="button" data-pyf="' + f + '" aria-pressed="' + (r.filter === f) + '">' + f + '<span class="cnt">' + r.counts[f] + '</span></button>';
+        }).join(''));
+        $('#bp_b_pays').html(r.rows.length ? r.rows.map(payRow).join('') :
+            '<tr><td colspan="6"><div class="bp_empty">' + (r.counts.All ? 'No payments match.' : 'No payments recorded yet.') + '</div></td></tr>');
+        $('#bp_py_foot').html(r.totalrec ? '<tr><td colspan="3" class="r">TOTAL (' + r.totalrec + ' payment' + (r.totalrec === 1 ? '' : 's') + ')</td><td class="r amt">' + amt(r.total_amount) + '</td><td colspan="2"></td></tr>' : '');
+        $('#bp_py_pageno').val(r.maxpage ? r.xpageno : 0);
+        $('.bp_py_pager').toggle(r.maxpage > 1);
+        $('#bp_py_info').text(r.totalrec ? 'Showing ' + (r.offset + 1) + '-' + (r.offset + r.rows.length) + ' of ' + r.totalrec + ', newest first.' : '');
     }
     function payRow(p) {
         var isChq = p.method === 'CHEQUE', st = p.status;
@@ -582,15 +609,22 @@ $(function () {
             toast(r.msg);
             state.dr.ticked = {};
             refreshAfterChange();
-        }).fail(function () { drSelRender(); netFail(); });
+        }).fail(function (x, st) { drSelRender(); netFail(x, st); });
     }
     $('#bp_dr_unpaid').on('click', function () { drUnmark('UNPAID'); });
     $('#bp_dr_void').on('click', function () { drUnmark('VOID'); });
-    function loadShop(id, after) {
-        post({ event_action: 'customer', cuscde: id }).done(function (r) {
+    // shop summary; with pyAction also the Payments page, in the same request
+    function loadShop(id, after, pyAction) {
+        var data = { event_action: 'customer', cuscde: id }, seq = null;
+        if (pyAction) {
+            seq = state.pySeq = (state.pySeq || 0) + 1;
+            $.extend(data, { with_payments: 1 }, pysParams(pyAction));
+        }
+        post(data).done(function (r) {
             if (!r.status) { toast(r.msg, true); return; }
             state.current = id;
             renderShop(r);
+            if (r.pays && seq === state.pySeq) renderPays(r.pays);
             if (after) after();
         }).fail(netFail);
     }
@@ -678,12 +712,15 @@ $(function () {
     modalEl.addEventListener('hidden.bs.modal', function () {
         if (!state.backToShop) return;
         state.backToShop = false;
-        loadShop(state.current, function () { loadPays('same'); loadDrs('same'); bmodal.show(); });
+        loadShop(state.current, function () { if (drsOpen()) loadDrs('same'); bmodal.show(); }, 'same');
     });
 
     function refreshAfterChange() {
         bp_page('same');
-        if (state.current && shopEl.classList.contains('show')) { loadShop(state.current); loadPays('same'); loadDrs('same'); }
+        if (state.current && shopEl.classList.contains('show')) {
+            loadShop(state.current, null, 'same');
+            if (drsOpen()) loadDrs('same');     // a closed Sales records tab reloads when it is opened
+        }
     }
 
     /* ------------------------------------------------ payment form */
@@ -732,6 +769,7 @@ $(function () {
         if (!id) { updatePreview(); return; }
         post({ event_action: 'customer', cuscde: id }).done(function (r) {
             if (!r.status || state.pickedShop !== id) return;
+            if (!$('#bp_f_shop').val()) $('#bp_f_shop').val(r.cusdsc);     // opened from a row's Pay button: name comes from here
             var s = r.summary;
             $('#bp_f_picked').html('<div class="bp_picked"><span class="wrap-any"><b>' + esc(id) + '</b> ' + badge(s.status, s.status) + '</span><span>Outstanding <b class="amt amt-due">' + peso(Math.max(0, s.outstanding)) + '</b></span></div>');
         });
@@ -772,7 +810,6 @@ $(function () {
                 }).fail(netFail);
             } else {
                 pickShop(shopId || null, '');
-                if (shopId) post({ event_action: 'customer', cuscde: shopId }).done(function (r) { if (r.status) $('#bp_f_shop').val(r.cusdsc); });
             }
         });
     }
@@ -826,7 +863,8 @@ $(function () {
             '<td class="text-nowrap" data-label="Date">' + mdy(c.trndte) + '</td><td class="r amt" data-label="Amount">' + amt(c.trntot) + '</td>' +
             '<td class="pv_st">' + tag + '</td></tr>';
     }
-    function updatePreview(pageAction) {
+    // delay: only typing in the search waits (250ms); other calls go at once (calls in the same click still merge into one request)
+    function updatePreview(pageAction, delay) {
         pageAction = pageAction || 'first_p';
         if (!state.pv) state.pv = newPv();
         clearTimeout(pvTimer);
@@ -861,12 +899,12 @@ $(function () {
                     $('.bp_pv_pager').toggle(r.maxpage > 1);
                     $('#bp_pv_info').text(r.totalrec ? 'Showing ' + (r.offset + 1) + '-' + (r.offset + r.rows.length) + ' of ' + r.totalrec + ', oldest first.' : '');
                     pvSelRender();
-                });
-        }, 250);
+                }).fail(netFail);
+        }, delay || 0);
     }
     $('#bp_preview').on('click', '[data-pv-page]', function () { updatePreview($(this).data('pv-page')); });
     $('#bp_preview').on('click', '[data-pvf]', function () { state.pv.filter = $(this).data('pvf'); updatePreview('search'); });
-    $('#bp_pv_q').on('input', function () { state.pv.q = $.trim(this.value); updatePreview('search'); })
+    $('#bp_pv_q').on('input', function () { state.pv.q = $.trim(this.value); updatePreview('search', 250); })
                  .on('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });   // Enter must not save the payment
     $('#bp_pv_rows').on('change', '[data-pvt]', function () {
         var doc = String($(this).data('pvt')), c = state.pv.rows.filter(function (x) { return x.docnum === doc; })[0];
@@ -930,7 +968,7 @@ $(function () {
                   (r.ticked ? ' ' + plural(r.ticked, 'record') + ' marked paid.' : '') + (r.unticked ? ' ' + plural(r.unticked, 'record') + ' set back to unpaid.' : ''));
             state.current = p.cuscde;
             bp_page('same');
-        }).fail(function () { btn.prop('disabled', false); netFail(); });
+        }).fail(function (x, st) { btn.prop('disabled', false); netFail(x, st); });
     }
 
     /* shop search (combobox) */
