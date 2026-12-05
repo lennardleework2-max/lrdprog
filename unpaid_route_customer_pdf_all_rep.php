@@ -6,6 +6,7 @@ require_once("resources/db_init.php");
 require_once("resources/connect4.php");
 require_once("resources/lx2.pdodb.php");
 require_once("ezpdfclass/class/class.ezpdf.php");
+require_once __DIR__ . '/resources/func_pdf_logo.php';
 require_once("resources/func_pdf2tab.php");
 
 date_default_timezone_set('Asia/Manila');
@@ -558,6 +559,7 @@ try {
     ob_start();
 
     $pdf = new Cezpdf('Letter', 'portrait');
+    pdf_add_logo($pdf);
     unpaid_route_customer_pdf_all_use_font($pdf, false);
     $pdf->ezStartPageNumbers(500, 15, 8, 'right', 'Page {PAGENUM} of {TOTALPAGENUM}', 1);
 

@@ -11,6 +11,7 @@
 	require_once("resources/connect4.php");
 	require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
+    require_once __DIR__ . '/resources/func_pdf_logo.php';
 
     function sales_payout_pdf_order_results($records){
         if(!is_array($records)){
@@ -87,6 +88,7 @@
     ob_start();
 
     $pdf = new Cezpdf('Letter','landscape');
+    pdf_add_logo($pdf);
 
     $pdf ->selectFont("ezpdfclass/fonts/Helvetica.afm");
 

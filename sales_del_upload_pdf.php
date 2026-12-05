@@ -4,6 +4,7 @@ require_once("resources/db_init.php");
 require_once("resources/connect4.php");
 require_once("resources/lx2.pdodb.php");
 require_once('ezpdfclass/class/class.ezpdf.php');
+require_once __DIR__ . '/resources/func_pdf_logo.php';
 require_once('resources/func_pdf2tab.php');
 
 function sales_del_upload_pdf_order_results($records) {
@@ -82,6 +83,7 @@ if (isset($_POST['txt_output_type']) && $_POST['txt_output_type'] == 'tab') {
 } else {
     $pdf = new Cezpdf('Letter', 'landscape');
 }
+pdf_add_logo($pdf);
 
 $pdf->selectFont("ezpdfclass/fonts/Helvetica.afm");
 $pdf->ezStartPageNumbers(500, 15, 8, 'right', 'Page {PAGENUM}  of  {TOTALPAGENUM}', 1);

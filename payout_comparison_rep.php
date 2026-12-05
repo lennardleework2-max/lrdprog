@@ -254,6 +254,7 @@
     require_once("resources/connect4.php");
     require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
+    require_once __DIR__ . '/resources/func_pdf_logo.php';
     require_once('vendor/autoload.php');
 
     date_default_timezone_set('Asia/Manila');
@@ -311,6 +312,7 @@
     ob_start();
 
     $pdf = new Cezpdf('Letter', 'landscape');
+    pdf_add_logo($pdf);
     payout_comparison_build_pdf($pdf, $rows, $_SESSION['userdesc'], $date_printed);
     $pdf->addText(30, 15, 8, "Date Printed : ".date("F j, Y, g:i A"), $angle = 0, $wordspaceadjust = 1);
     $pdf->ezStream();

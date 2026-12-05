@@ -5,6 +5,7 @@ require_once('resources/db_init.php');
 require_once('resources/connect4.php');
 require_once('resources/lx2.pdodb.php');
 require_once('ezpdfclass_new/class/class.ezpdf.php');
+require_once __DIR__ . '/resources/func_pdf_logo.php';
 require_once('vendor/autoload.php');
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -29,7 +30,7 @@ while($item=$item_stmt->fetch(PDO::FETCH_ASSOC)){
  $rows[]=array('item'=>(string)$item['itmdsc'],'balance'=>$balance,'critical_qty'=>$critical_qty,'po_date'=>$po&&!empty($po['po1_trndte'])?date('m/d/Y',strtotime($po['po1_trndte'])):'','po_qty'=>$po&&$po['itmqty']!==null?(float)$po['itmqty']:'','minimal'=>flag_is_yes($item['crt_minimal_order']),'offline'=>flag_is_yes($item['crt_offline']),'online'=>flag_is_yes($item['crt_online']),'discontinued'=>flag_is_yes($item['crt_discontinued']),'recent_po'=>$recent_po,'remarks'=>(string)$item['crt_remarks']);
 }
 if($output_type==='xlsx'){export_xlsx($rows,$report_user,$date_printed,$date_filter,$critical_only);exit;}
-ob_start();$pdf=new Cezpdf('Letter','landscape');$pdf->selectFont('ezpdfclass/fonts/Helvetica.afm');$pdf->ezStartPageNumbers(500,15,8,'right','Page {PAGENUM} of {TOTALPAGENUM}',1);
+ob_start();$pdf=new Cezpdf('Letter','landscape');pdf_add_logo($pdf);$pdf->selectFont('ezpdfclass/fonts/Helvetica.afm');$pdf->ezStartPageNumbers(500,15,8,'right','Page {PAGENUM} of {TOTALPAGENUM}',1);
 $columns=array(array('label'=>'Item','x'=>25,'width'=>143,'align'=>'left'),array('label'=>'Balance','x'=>168,'width'=>55,'align'=>'right'),array('label'=>'Critical Level','x'=>223,'width'=>63,'align'=>'right'),array('label'=>'Last Date P.O.','x'=>286,'width'=>58,'align'=>'left'),array('label'=>'P.O. Quantity','x'=>344,'width'=>55,'align'=>'right'),array('label'=>'Minimal Order','x'=>399,'width'=>52,'align'=>'center'),array('label'=>'Offline','x'=>451,'width'=>43,'align'=>'center'),array('label'=>'Online','x'=>494,'width'=>43,'align'=>'center'),array('label'=>'Discontinued','x'=>537,'width'=>65,'align'=>'center'),array('label'=>'Recent PO Number','x'=>602,'width'=>70,'align'=>'left'),array('label'=>'Remarks','x'=>672,'width'=>98,'align'=>'left'));
 $header=$pdf->openObject();$pdf->saveState();$pdf->ezPlaceData(25,580,'<b>Critical Inventory Balance</b>',15,'left');$pdf->ezPlaceData(25,563,'<b>Pdf Report by: '.pdf_text($report_user).' (Summarized)</b>',9,'left');$pdf->ezPlaceData(25,548,'Date Printed : '.$date_printed,9,'left');$pdf->line(25,538,770,538);foreach($columns as $column)draw_header($pdf,$column);$pdf->line(25,505,770,505);$pdf->restoreState();$pdf->closeObject();$pdf->addObject($header,'all');
 $y=490;$font_size=7.5;$top_pad=8;$bottom_pad=6;

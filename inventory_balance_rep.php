@@ -6,6 +6,7 @@
 	require_once("resources/connect4.php");
 	require_once("resources/lx2.pdodb.php");
     require_once('ezpdfclass/class/class.ezpdf.php');
+    require_once __DIR__ . '/resources/func_pdf_logo.php';
     require_once('resources/func_pdf2tab.php');
 
     function normalize_inventory_item_codes($items) {
@@ -201,6 +202,7 @@
 	{
 		$pdf = new Cezpdf('Letter','portrait');
 	}
+    pdf_add_logo($pdf);
 
     $pdf->selectFont("ezpdfclass/fonts/Helvetica.afm");
 	$pdf->ezStartPageNumbers(500,15,8,'right','Page {PAGENUM}  of  {TOTALPAGENUM}',1);
@@ -545,6 +547,7 @@
         } else {
             $pdf = new Cezpdf('Letter','portrait');
         }
+        pdf_add_logo($pdf);
 
         $pdf->selectFont("ezpdfclass/fonts/Helvetica.afm");
         $pdf->ezStartPageNumbers(500,15,8,'right','Page {PAGENUM}  of  {TOTALPAGENUM}',1);
